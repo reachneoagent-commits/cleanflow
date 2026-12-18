@@ -68,7 +68,58 @@ pub fn check(path: &Path, home: &Path, never: &[PathBuf]) -> Result<(), String> 
         return Err(why.into());
     }
     path.symlink_metadata().map_err(|_| "no longer there".to_string())?;
+    if holds_unsaved_work(&real, home) {
+        return Err("holds project work that is not committed and pushed".into());
+    }
     Ok(())
+}
+
+/// Whether removing `path` would lose git work. Files a project ignores (build folders and
+/// the like) may go; anything else in a project with changes or unpushed commits stays.
+fn holds_unsaved_work(path: &Path, home: &Path) -> bool {
+    let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
+    // The project around the item. Home itself is skipped: a dotfiles repo would hold everything.
+    let around = path.ancestors().skip(1).take_while(|d| *d != home).find(|d| d.join(".git").exists());
+    if let Some(repo) = around {
+        if git(repo, &["check-ignore", "-q", "--", &path.to_string_lossy()]).is_none() && unsaved(repo) {
+            return true;
+        }
+    }
+    // Projects the item is, or contains.
+    repos_within(path, 4).iter().any(|repo| unsaved(repo))
+}
+
+fn repos_within(dir: &Path, depth: u8) -> Vec<PathBuf> {
+    if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return Vec::new();
+    }
+    if dir.join(".git").exists() {
+        return vec![dir.to_path_buf()];
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    if depth == 0 {
+        return Vec::new();
+    }
+    entries.flatten().flat_map(|e| repos_within(&e.path(), depth - 1)).collect()
+}
+
+/// Changes, stashes or commits no remote has. A project git cannot read counts as unsaved.
+fn unsaved(repo: &Path) -> bool {
+    let changes = git(repo, &["status", "--porcelain"]);
+    let local = git(repo, &["rev-list", "-n", "1", "--all", "--not", "--remotes"]);
+    !matches!((changes, local), (Some(a), Some(b)) if a.is_empty() && b.is_empty())
+}
+
+/// Output of a read-only git command, or `None` when it did not succeed.
+fn git(repo: &Path, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("/usr/bin/git")
+        .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-C"])
+        .arg(repo)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 /// Moves one item to the Trash and returns where it landed.
@@ -122,5 +173,61 @@ mod tests {
         assert!(!file.exists() && landed.exists());
         std::fs::rename(&landed, &file).unwrap();
         std::fs::remove_file(&file).unwrap();
+    }
+
+    /// A throwaway home folder holding everything that must survive, and things that may go.
+    #[test]
+    fn a_fake_home_keeps_what_matters() {
+        let home = std::env::temp_dir().canonicalize().unwrap().join(format!("cf-home-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let put = |rel: &str| {
+            let p = home.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "x").unwrap();
+        };
+        let run = |dir: &str, args: &[&str]| {
+            let ok = std::process::Command::new("/usr/bin/git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-C"])
+                .arg(home.join(dir)).args(args).output().unwrap().status.success();
+            assert!(ok, "git {args:?} in {dir}");
+        };
+        let project = |dir: &str| {
+            put(&format!("{dir}/main.rs"));
+            std::fs::write(home.join(dir).join(".gitignore"), "node_modules/\n").unwrap();
+            put(&format!("{dir}/node_modules/a/index.js"));
+            run(dir, &["init", "-q"]);
+            run(dir, &["add", "."]);
+            run(dir, &["commit", "-qm", "one"]);
+        };
+        let pushed = |dir: &str| {
+            project(dir);
+            let bare = format!("{dir}.git-remote");
+            std::fs::create_dir_all(home.join(&bare)).unwrap();
+            run(&bare, &["init", "-q", "--bare"]);
+            run(dir, &["remote", "add", "origin", home.join(&bare).to_str().unwrap()]);
+            run(dir, &["push", "-q", "origin", "HEAD"]);
+        };
+        for rel in [".ssh/id", ".claude/history", ".ollama/models/m", "Library/Keychains/k", "Library/Mail/m",
+                    "Library/Mobile Documents/d", "ReachNeoVault/note.md", "Desktop/Ai Projects/a/file",
+                    "Pictures/Photos Library.photoslibrary/p", "Library/Caches/thing/blob", "Downloads/old.dmg"] {
+            put(rel);
+        }
+        project("code/unpushed");
+        pushed("code/done");
+        pushed("code/edited");
+        put("code/edited/new.txt");
+
+        let ok = |rel: &str| check(&home.join(rel), &home, &[]).is_ok();
+        for rel in [".ssh", ".ssh/id", ".claude/history", ".ollama/models", "Library/Keychains/k", "Library/Mail",
+                    "Library/Mobile Documents/d", "ReachNeoVault/note.md", "Desktop/Ai Projects/a/file", "Desktop/Ai Projects",
+                    "Pictures/Photos Library.photoslibrary", "Library/Caches", "Downloads", "code", "code/unpushed",
+                    "code/unpushed/main.rs", "code/edited", "code/edited/new.txt", "code/edited/main.rs"] {
+            assert!(!ok(rel), "{rel} must stay");
+        }
+        for rel in ["Library/Caches/thing", "Downloads/old.dmg", "code/unpushed/node_modules", "code/edited/node_modules",
+                    "code/done", "code/done/main.rs"] {
+            assert!(ok(rel), "{rel} may go");
+        }
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }

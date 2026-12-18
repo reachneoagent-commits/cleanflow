@@ -9,6 +9,8 @@
   let {
     id, title, intro, scanning = 'Scanning…', start = 'Start scan', verb = 'Move to Trash',
     command = 'scan', args = { kind: id }, run = null, onDone = null, back = null,
+    undo = 'You can put things back from History.',
+    warn = 'They go to the Trash. You can put them back until you empty it.',
   } = $props();
 
   let s = $derived(scanOf(id));
@@ -112,7 +114,7 @@
   </div>
   <div class="dock">
     <div class="tot"><b>{bytes(total)}</b><span>selected</span></div>
-    <span class="sub">{settings.practice ? 'Practice mode is on: nothing will change.' : 'You can put things back from History.'}</span>
+    <span class="sub">{settings.practice ? 'Practice mode is on: nothing will change.' : undo}</span>
     <span class="gap"></span>
     <button class="btn" disabled={!picked.length} onclick={() => (asking = true)}>{verb}</button>
   </div>
@@ -120,9 +122,9 @@
 
 {#if asking}
   <Confirm
-    title={`${verb}: ${picked.length} items, ${bytes(total)}?`}
+    title={`${verb}: ${picked.length} ${picked.length === 1 ? 'item' : 'items'}, ${bytes(total)}?`}
     body={settings.practice
       ? 'Practice mode is on, so this only shows what would happen. You can turn it off in Settings.'
-      : 'They go to the Trash. You can put them back until you empty it.'}
+      : warn}
     yes={verb} ok={go} cancel={() => (asking = false)} />
 {/if}
