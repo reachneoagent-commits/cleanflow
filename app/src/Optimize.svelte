@@ -2,7 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import Confirm from './Confirm.svelte';
   import Check from './Check.svelte';
-  import { settings } from './store.svelte.js';
+  import { finished } from './results.svelte.js';
 
   let tasks = $state([]);
   let error = $state('');
@@ -21,19 +21,23 @@
     asking = false;
     running = true;
     step = 0;
+    const failed = [];
+    const count = picked.length;
     for (const t of picked) {
       step += 1;
       selected = t.id;
       t.state = 'Running…';
       try {
         t.result = (await invoke('optimize_run', { action: t.id })).replace(/\u001b\[[0-9;]*[A-Za-z]/g, '').trim() || 'Nothing needed doing.';
-        t.state = settings.practice ? '✓ Previewed' : '✓ Done';
+        t.state = '✓ Done';
       } catch (e) {
         t.result = String(e);
         t.state = 'Failed';
+        failed.push({ path: t.name, reason: String(e) });
       }
     }
     running = false;
+    finished({ title: 'Optimize finished', detail: `${count - failed.length} of ${count} tasks done. Each task shows what it reported.`, failed, stay: true });
   }
 </script>
 
@@ -63,12 +67,12 @@
   <div class="grow">
     <b>{running ? `Running ${step} of ${picked.length}: ${current?.name}` : `${picked.length} selected`}</b>
     {#if running}<div class="meter" role="progressbar" aria-label="Running tasks" aria-valuemin="0" aria-valuemax={picked.length} aria-valuenow={step - 1}><i style="width:{((step - 1) / picked.length) * 100}%"></i></div>{/if}
-    <div class="sub">{settings.practice ? 'Practice mode is on: tasks only report what they would do.' : 'Some tasks cannot be undone.'}</div>
+    <div class="sub">Some tasks cannot be undone.</div>
   </div>
   <button class="btn primary" disabled={!picked.length || running} onclick={() => (asking = true)}>{running ? 'Running…' : 'Run selected'}</button>
 </div>
 {#if asking}
   <Confirm title={`Run ${picked.length} ${picked.length === 1 ? 'task' : 'tasks'}?`}
-    body={settings.practice ? 'Practice mode is on, so nothing will change.' : 'Some tasks delete old state or settings files for good. These do not go to the Trash.'}
+    body={`${picked.map((t) => t.name).join(', ')}. Some tasks delete old state or settings files for good. These do not go to the Trash.`}
     yes="Run" ok={go} cancel={() => (asking = false)} />
 {/if}

@@ -2,11 +2,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import { begin } from './progress.svelte.js';
 
-export const settings = $state({ practice: true, never: [], meter: true, loaded: false });
+export const settings = $state({ never: [], meter: true, loaded: false });
 export const loadSettings = () => invoke('settings_get').then((s) => Object.assign(settings, s, { loaded: true }));
 export async function saveSettings(change) {
   Object.assign(settings, change);
-  await invoke('settings_set', { settings: { practice: settings.practice, never: [...settings.never], meter: settings.meter } });
+  await invoke('settings_set', { settings: { never: [...settings.never], meter: settings.meter } });
 }
 
 // Every screen's slot is made up front: creating one while drawing would stop Svelte.

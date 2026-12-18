@@ -26,7 +26,7 @@
       <span class="num">{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>
     </div>
     <div class="sub trunc" title={p?.detail ?? ''}>{p?.detail || ' '}</div>
-    {#if quiet}<div class="sub">Still working. Large folders can take a few minutes.</div>{/if}
+    {#if quiet}<div class="sub">Still working. Large folders can take a few minutes. If macOS is asking for permission, answer it to continue.</div>{/if}
     <div class="sub">{sub}</div>
   </div>
 </div>

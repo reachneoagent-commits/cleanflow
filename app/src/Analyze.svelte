@@ -7,14 +7,13 @@
   import Explain from './Explain.svelte';
   import { bytes } from './format.js';
   import { begin } from './progress.svelte.js';
-  import { settings } from './store.svelte.js';
+  import { finished } from './results.svelte.js';
 
   const COLORS = ['#ED6082', '#7aa7f0', '#2fae9a', '#e0a040', '#8d9db0', '#a27ae0'];
   let trail = $state([]);
   let data = $state(null);
   let busy = $state(false);
   let error = $state('');
-  let note = $state('');
   let view = $state('rings');
   let asking = $state(null);
   let explaining = $state(null);
@@ -43,9 +42,8 @@
     try {
       const r = await invoke('remove', { kind: 'analyze', paths: [item.path], label: 'Analyze' });
       if (r.failed.length) error = `${item.name}: ${r.failed[0].reason}`;
-      else if (r.practice) note = `Practice mode: ${item.name} would move to the Trash. Nothing changed.`;
       else {
-        note = `Moved ${item.name} to the Trash.`;
+        finished({ title: 'Moved to the Trash', detail: `${item.name} (${bytes(item.size)}) is in the Trash.`, trash: true, stay: true });
         data.entries = data.entries.filter((e) => e.path !== item.path);
         data.total_size -= item.size;
       }
@@ -66,7 +64,6 @@
 </div>
 <div class="content">
   {#if error}<div class="advice" role="alert">{error}</div>{/if}
-  {#if note}<div class="guard" role="status">{note}</div>{/if}
   {#if busy}
     <Busy task="analyze" text="Measuring folders…" sub="Large folders can take a minute." />
   {:else if !data}
@@ -103,7 +100,7 @@
 </div>
 {#if asking}
   <Confirm title={`Move ${asking.name} to the Trash?`}
-    body={settings.practice ? 'Practice mode is on, so nothing will change.' : `${asking.path} (${bytes(asking.size)}). Check that you do not need it. You can put it back from History.`}
+    body={`${asking.path} (${bytes(asking.size)}). Check that you do not need it. You can put it back from History.`}
     yes="Move to Trash" ok={trash} cancel={() => (asking = null)} />
 {/if}
 {#if explaining}<Explain subject={explaining} close={() => (explaining = null)} />{/if}

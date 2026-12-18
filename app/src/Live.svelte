@@ -30,7 +30,7 @@
   let running = $derived(kind === 'gpu' ? (data.now.gpu_apps ?? []).map(([name, share]) => [name, `${share.toFixed(1)}%`]) : kind === 'cpu' ? apps.cpu.map((a) => [a.name, `${a.cpu.toFixed(1)}%`]) : kind === 'mem' ? apps.memory.map((a) => [a.name, ram(a.memory)]) : []);
 </script>
 
-<div class="live">
+<div class="readings">
   <div class="card graph">
     <div class="between"><span>{NAME[kind]}</span><b class="now num">{show(last, pct)}</b></div>
     <svg viewBox="0 0 150 100" preserveAspectRatio="none" role="img" aria-label={`${NAME[kind]} over the last five minutes, highest ${show(peak, pct)}`}>

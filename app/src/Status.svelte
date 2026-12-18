@@ -28,8 +28,10 @@
 <div class="head">
   <div><h1>Status</h1><div class="lead">{data.hardware.model} · {data.hardware.cpu_model} · Health {data.health_score}</div></div>
 </div>
-<div class="content">
+<div class="bar-top">
   <Segmented label="What to show" value={tab} options={[['all', 'Overview'], ['gpu', 'GPU'], ['cpu', 'CPU'], ['mem', 'Memory']]} onchange={(v) => (tab = v)} />
+</div>
+<div class="content">
   {#if note}<div class="guard" role="status">{note}</div>{/if}
   {#if tab === 'all'}
     <Tiles {all} picked={v.k} pick={(k) => (picked = k)} />

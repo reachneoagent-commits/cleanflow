@@ -7,6 +7,7 @@
   import Overview from './Overview.svelte';
   import Picker from './Picker.svelte';
   import Toggle from './Toggle.svelte';
+  import Results from './Results.svelte';
   import AiSettings from './AiSettings.svelte';
   import Segmented from './Segmented.svelte';
   import Apps from './Apps.svelte';
@@ -66,14 +67,7 @@
     </div>
     {#each NAV as n}
       {#if n.group}<h4>{n.group}</h4>{/if}
-      {#if n.id === 'settings'}
-        <div class="gap"></div>
-        {#if settings.loaded}
-          <button class="mode" class:live={!settings.practice} onclick={() => (screen = 'settings')}>
-            <i aria-hidden="true"></i><span>Practice mode</span><b>{settings.practice ? 'On' : 'Off'}</b>
-          </button>
-        {/if}
-      {/if}
+      {#if n.id === 'settings'}<div class="gap"></div>{/if}
       <button class="item" class:on={screen === n.id} aria-current={screen === n.id ? 'page' : undefined} onclick={() => (screen = n.id)}>
         {@html n.svg}<span>{n.label}</span>
         {#if scanOf(n.id)?.busy}<b class="spin small" role="img" aria-label="working"></b>
@@ -108,9 +102,6 @@
           <div class="set">
             <div><h2>Safety</h2><div class="sub">What Cleanflow may change.</div></div>
             <div class="card">
-              <div class="line"><span class="grow"><b>Practice mode</b><div class="sub">Shows what would happen and changes nothing. Turn it off to really clean.</div></span>
-                <Toggle label="Practice mode" checked={settings.practice} disabled={!settings.loaded} onchange={(on) => saveSettings({ practice: on })} />
-              </div>
               <div class="line"><span class="grow"><b>Never clean these</b><div class="sub">Always kept: Ai Projects, ReachNeoVault, AI chat history, models, keys, Mail, Messages and cloud folders.</div></span></div>
               {#each settings.never as path, i}
                 <div class="line"><span class="grow sub">{path}</span>
@@ -155,3 +146,4 @@
     </section>
   </main>
 </div>
+<Results home={() => (screen = 'home')} />

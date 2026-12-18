@@ -1,10 +1,11 @@
 <script>
   // Scan, tick, confirm, move to the Trash. Used by Clean, Project junk, Installers, Dev & AI, Slim and Uninstall.
   import { invoke } from '@tauri-apps/api/core';
-  import { scanOf, runScan, settings } from './store.svelte.js';
+  import { scanOf, runScan } from './store.svelte.js';
+  import { finished } from './results.svelte.js';
   import { bytes, found as removable } from './format.js';
   import { begin } from './progress.svelte.js';
-  import Confirm from './Confirm.svelte';
+  import Review from './Review.svelte';
   import Busy from './Busy.svelte';
   import Check from './Check.svelte';
   import Explain from './Explain.svelte';
@@ -18,7 +19,7 @@
   } = $props();
 
   let s = $derived(scanOf(id));
-  let asking = $state(false);
+  let asking = $state(null);
   let explaining = $state(null);
   let working = $state(false);
   const locked = (i) => i.advice === 'keep';
@@ -30,7 +31,7 @@
     const q = find.trim().toLowerCase();
     return items
       .filter((i) => (filter === 'all' || i.advice === filter) && (!q || `${i.name} ${i.group} ${i.path}`.toLowerCase().includes(q)))
-      .sort((a, b) => locked(a) - locked(b) || b.size - a.size);
+      .sort((a, b) => locked(a) - locked(b) || (id === 'leftovers' ? a.group.localeCompare(b.group) : 0) || b.size - a.size);
   });
   let open = $derived(shown.filter((i) => !locked(i)));
   let picked = $derived(items.filter((i) => i.checked && !locked(i)));
@@ -42,28 +43,30 @@
   const tick = (list, on) => { for (const i of list) if (!locked(i)) i.checked = on; };
 
   async function go() {
-    asking = false;
+    const paths = asking.filter((i) => i.checked).map((i) => i.path);
+    asking = null;
     working = true;
+    s.error = '';
+    s.note = '';
     begin(id);
-    const paths = picked.map((i) => i.path);
     try {
-      let note;
       let failed = [];
-      if (run) note = await run(paths);
+      let gone = new Set(paths);
+      if (run) finished({ title: 'Slimming finished', detail: await run(paths), trash: true });
       else {
         const r = await invoke('remove', { kind: id, paths, label: title });
         failed = r.failed;
-        note = r.practice
-          ? `Practice mode: ${r.count} items (${bytes(r.bytes)}) would move to the Trash. Nothing changed.`
-          : `Moved ${r.count} items (${bytes(r.bytes)}) to the Trash. Space is freed once you empty it.`;
-      }
-      if (!settings.practice) {
         const kept = new Set(failed.map((f) => f.path));
-        s.items = items.filter((i) => !paths.includes(i.path) || kept.has(i.path));
-        onDone?.();
+        gone = new Set(paths.filter((p) => !kept.has(p)));
+        finished({
+          title: !r.count ? 'Nothing was removed' : verb === 'Uninstall' ? 'Uninstalled' : 'Moved to the Trash',
+          detail: `${r.count} ${r.count === 1 ? 'item' : 'items'} (${bytes(r.bytes)}) moved to the Trash. Space is freed once you empty it.`,
+          failed, trash: true,
+        });
       }
-      s.note = note;
+      s.items = items.filter((i) => !gone.has(i.path));
       s.failed = failed;
+      onDone?.();
     } catch (e) {
       s.error = String(e);
     }
@@ -83,6 +86,16 @@
   </div>
 </div>
 
+{#if s.items && items.length && !s.busy && !working}
+  <div class="bar-top">
+    <div class="tools">
+    <Segmented label="Show which items" value={filter} options={[['all', 'All'], ['safe', 'Safe'], ['check', 'Check first'], ['keep', 'Kept']]} onchange={(v) => (filter = v)} />
+    <span class="grow"></span>
+    <input class="search" placeholder="Search items" aria-label="Search items" bind:value={find} />
+  </div>
+  </div>
+{/if}
+
 <div class="content">
   {#if s.error}<div class="advice" role="alert">{s.error}</div>{/if}
   {#if s.note}<div class="guard" role="status">{s.note}</div>{/if}
@@ -101,11 +114,6 @@
   {:else if !items.length}
     <div class="center"><h2>Nothing found</h2><div class="sub">There is nothing to remove here.</div></div>
   {:else}
-    <div class="tools">
-      <Segmented label="Show which items" value={filter} options={[['all', 'All'], ['safe', 'Safe'], ['check', 'Check first'], ['keep', 'Kept']]} onchange={(v) => (filter = v)} />
-      <span class="grow"></span>
-      <input class="search" placeholder="Search items" aria-label="Search items" bind:value={find} />
-    </div>
     <div class="card">
       <div class="trow th">
         <Check label="Select all shown" disabled={!open.length} checked={open.length > 0 && open.every((i) => i.checked)}
@@ -134,19 +142,15 @@
   <div class="foot">
     <div class="grow">
       <b>{picked.length} selected · {bytes(total)}</b>
-      <div class="sub">{settings.practice ? 'Practice mode is on: nothing will change.' : undo}</div>
+      <div class="sub">{undo}</div>
     </div>
     <button class="btn" disabled={!picked.length} onclick={() => tick(items, false)}>Clear selection</button>
-    <button class="btn primary" disabled={!picked.length} onclick={() => (asking = true)}>{verb}</button>
+    <button class="btn primary" disabled={!picked.length} onclick={() => (asking = [...picked])}>{id === 'leftovers' ? 'Review uninstall' : 'Review'}</button>
   </div>
 {/if}
 
 {#if asking}
-  <Confirm
-    title={`${verb}: ${picked.length} ${picked.length === 1 ? 'item' : 'items'}, ${bytes(total)}?`}
-    body={settings.practice
-      ? 'Practice mode is on, so this only shows what would happen. You can turn it off in Settings.'
-      : warn}
-    yes={verb} ok={go} cancel={() => (asking = false)} />
+  <Review title={`Review before you ${verb === 'Uninstall' ? 'uninstall' : verb === 'Move to Trash' ? 'move to the Trash' : 'continue'}`}
+    items={asking} {warn} yes={verb} ok={go} cancel={() => (asking = null)} />
 {/if}
 {#if explaining}<Explain subject={explaining} close={() => (explaining = null)} />{/if}

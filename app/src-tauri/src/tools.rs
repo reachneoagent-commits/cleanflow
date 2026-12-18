@@ -34,7 +34,6 @@ pub struct Item {
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Settings {
-    pub practice: bool,
     pub never: Vec<String>,
     /// GPU and memory beside the menu bar icon.
     #[serde(default = "on")]
@@ -47,7 +46,7 @@ fn on() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { practice: true, never: Vec::new(), meter: true }
+        Settings { never: Vec::new(), meter: true }
     }
 }
 
@@ -423,16 +422,28 @@ pub struct Target {
 }
 
 #[tauri::command]
-pub async fn scan(app: AppHandle, kind: String, target: Option<Target>) -> Out<Vec<Item>> {
+pub async fn scan(app: AppHandle, kind: String, targets: Option<Vec<Target>>) -> Out<Vec<Item>> {
     blocking(move || {
         let home = home()?;
         let never = never_of(&settings_of(&app)?, &home);
-        let items = match (kind.as_str(), &target) {
+        let items = match (kind.as_str(), &targets) {
             ("clean", _) => scan_clean(&app, &home)?,
             ("purge", _) => scan_purge(&app)?,
             ("installers", _) => scan_installers(&app)?,
             ("devai", _) => scan_devai(&app, &home)?,
-            ("leftovers", Some(t)) => scan_leftovers(&app, &home, &t.bundle, &t.name, &t.path)?,
+            ("leftovers", Some(all)) if !all.is_empty() => {
+                let mut found: Vec<Item> = Vec::new();
+                let mut listed = HashSet::new();
+                for t in all {
+                    for item in scan_leftovers(&app, &home, &t.bundle, &t.name, &t.path)? {
+                        // Two apps can share a folder; it is listed once.
+                        if listed.insert(item.path.clone()) {
+                            found.push(Item { group: t.name.clone(), ..item });
+                        }
+                    }
+                }
+                found
+            }
             _ => return Err("unknown scan".into()),
         };
         Ok(finish(&app, &app.state::<Seen>(), &kind, &home, &never, items))
@@ -461,7 +472,6 @@ pub struct Failed {
 
 #[derive(Serialize)]
 pub struct Removed {
-    practice: bool,
     count: usize,
     bytes: u64,
     failed: Vec<Failed>,
@@ -497,19 +507,22 @@ pub async fn remove(app: AppHandle, kind: String, paths: Vec<String>, label: Str
             }
         };
         if kind == "leftovers" {
-            if let Some(bundle) = paths.iter().find(|p| p.ends_with(".app")) {
+            let mut open = Vec::new();
+            for bundle in paths.iter().filter(|p| p.ends_with(".app")) {
                 if running_from(bundle)? {
-                    return Err("Quit the app first, then uninstall it.".into());
+                    open.push(file_name(bundle).trim_end_matches(".app").to_string());
                 }
             }
+            if !open.is_empty() {
+                return Err(format!("Quit {} first, then try again. Nothing was removed.", open.join(", ")));
+            }
         }
-        let mut done = Removed { practice: settings.practice, count: 0, bytes: 0, failed: Vec::new() };
+        let mut done = Removed { count: 0, bytes: 0, failed: Vec::new() };
         let mut moved = Vec::new();
         let id = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_millis() as u64;
         let total = paths.len();
         for (n, path) in paths.into_iter().enumerate() {
-            let doing = if settings.practice { "Checking (practice mode)" } else { "Moving to the Trash" };
-            tell(&app, &kind, doing, n, total, &short(&path, &home));
+            tell(&app, &kind, "Moving to the Trash", n, total, &short(&path, &home));
             let at = PathBuf::from(&path);
             let verdict = if allowed.contains(&at) { safety::check(&at, &home, &never) } else { Err("not in the last scan".into()) };
             if let Err(reason) = verdict {
@@ -517,13 +530,11 @@ pub async fn remove(app: AppHandle, kind: String, paths: Vec<String>, label: Str
                 continue;
             }
             let size = size_of(&at);
-            if !settings.practice {
-                match safety::trash(&at) {
-                    Ok(to) => moved.push(Moved { from: path.clone(), to: to.to_string_lossy().into_owned(), size }),
-                    Err(reason) => {
-                        done.failed.push(Failed { path, reason });
-                        continue;
-                    }
+            match safety::trash(&at) {
+                Ok(to) => moved.push(Moved { from: path.clone(), to: to.to_string_lossy().into_owned(), size }),
+                Err(reason) => {
+                    done.failed.push(Failed { path, reason });
+                    continue;
                 }
             }
             done.count += 1;
@@ -693,8 +704,7 @@ pub async fn optimize_run(app: AppHandle, action: String) -> Out<String> {
         if !rows(&list).any(|r| r.first() == Some(&action.as_str())) {
             return Err("Unknown task.".into());
         }
-        let mode = if settings_of(&app)?.practice { "preview" } else { "run" };
-        adapter(&app, &["optimize-run", &action, mode])
+        adapter(&app, &["optimize-run", &action, "run"])
     }).await
 }
 
@@ -720,9 +730,6 @@ pub async fn slim_scan(app: AppHandle) -> Out<Vec<Item>> {
 #[tauri::command]
 pub async fn slim_run(app: AppHandle, paths: Vec<String>) -> Out<String> {
     blocking(move || {
-        if settings_of(&app)?.practice {
-            return Ok(format!("Practice mode: {} apps would be slimmed. Nothing changed.", paths.len()));
-        }
         let ok = app.state::<Seen>().0.lock().unwrap().get("slim")
             .is_some_and(|(at, set)| at.elapsed() < FRESH && paths.iter().all(|p| set.contains(Path::new(p))));
         if !ok {

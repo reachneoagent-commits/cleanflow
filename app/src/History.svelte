@@ -3,6 +3,7 @@
   import { bytes } from './format.js';
   import { begin } from './progress.svelte.js';
   import Busy from './Busy.svelte';
+  import { finished } from './results.svelte.js';
   let { back } = $props();
   let entries = $state(null);
   let note = $state('');
@@ -14,7 +15,9 @@
     working = true;
     begin('history');
     try {
-      note = await invoke('put_back', { id });
+      finished({ title: 'Put back', detail: await invoke('put_back', { id }), summary: false });
+      note = '';
+      await load();
     } catch (e) {
       note = String(e);
     }

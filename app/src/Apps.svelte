@@ -4,6 +4,8 @@
   import { begin, progress } from './progress.svelte.js';
   import Busy from './Busy.svelte';
   import Toggle from './Toggle.svelte';
+  import Check from './Check.svelte';
+  import { finished } from './results.svelte.js';
   import Segmented from './Segmented.svelte';
   import { scanOf, runScan } from './store.svelte.js';
 
@@ -33,18 +35,22 @@
   }
   load('uninstall');
 
-  function pick(a) {
-    chosen = a;
+  let marked = $state([]);
+  const mark = (path, on) => (marked = on ? [...marked, path] : marked.filter((p) => p !== path));
+  function pick(list) {
+    chosen = list;
     const key = 'leftovers';
     Object.assign(scanOf(key), { items: null, note: '', error: '', failed: [] });
-    runScan(key, 'scan', { kind: key, target: { bundle: a.bundle_id, name: a.name, path: a.path } });
+    runScan(key, 'scan', { kind: key, targets: targets(list) });
   }
+  const targets = (list) => list.map((a) => ({ bundle: a.bundle_id, name: a.name, path: a.path }));
   async function update(cask) {
     busy = cask;
     begin('update');
     error = '';
     try {
       await invoke('update_app', { cask });
+      finished({ title: 'Updated', detail: `${cask} is up to date.`, summary: false });
       await load('updates');
     } catch (e) {
       error = String(e);
@@ -59,30 +65,35 @@
     }
     await load('startup');
   }
+  let picked = $derived((apps ?? []).filter((a) => marked.includes(a.path)));
   let listed = $derived((apps ?? []).filter((a) => a.name.toLowerCase().includes(find.toLowerCase())));
 </script>
 
 {#if chosen}
-  {#key chosen.path}
-    <Picker id="leftovers" title={`Uninstall ${chosen.name}`} intro="The app and what it left on your Mac." verb="Uninstall"
-      scanning="Looking for leftover files…" args={{ kind: 'leftovers', target: { bundle: chosen.bundle_id, name: chosen.name, path: chosen.path } }}
-      back={() => { chosen = null; load('uninstall'); }} />
+  {#key chosen}
+    <Picker id="leftovers" title={chosen.length === 1 ? `Uninstall ${chosen[0].name}` : `Uninstall ${chosen.length} apps`} intro="Each app and what it left on your Mac." verb="Uninstall"
+      scanning="Looking for leftover files…" args={{ kind: 'leftovers', targets: targets(chosen) }}
+      warn="They go to the Trash. You can put them back from History until you empty it."
+      onDone={() => (marked = [])} back={() => { chosen = null; load('uninstall'); }} />
   {/key}
 {:else}
   <div class="head">
     <div><h1>Apps</h1><div class="lead">Remove apps, install updates and choose what starts at login.</div></div>
     <Segmented label="Apps view" value={tab} options={[['uninstall', 'Uninstall'], ['updates', 'Updates'], ['startup', 'Startup']]} onchange={open} />
   </div>
+  {#if tab === 'uninstall' && apps}
+    <div class="bar-top"><input class="search" placeholder={`Search ${apps.length} apps`} aria-label="Search apps" bind:value={find} /></div>
+  {/if}
   <div class="content">
     {#if error}<div class="advice" role="alert">{error}</div>{/if}
     {#if tab === 'uninstall'}
       {#if !apps}<Busy text="Listing your apps…" />
       {:else}
-        <input class="search" placeholder={`Search ${apps.length} apps`} aria-label="Search apps" bind:value={find} />
         <div class="card list">
           {#each listed as a (a.path)}
-            <div class="line"><span class="grow"><b>{a.name}</b><div class="sub">{a.path}</div></span><span class="num">{a.size}</span>
-              <button class="btn sm" aria-label={`Uninstall ${a.name}`} onclick={() => pick(a)}>Uninstall</button></div>
+            <div class="line app"><Check label={`Select ${a.name}`} checked={marked.includes(a.path)} onchange={(on) => mark(a.path, on)} />
+              <span class="grow"><b>{a.name}</b><div class="sub trunc" title={a.path}>{a.path}</div></span><span class="num">{a.size}</span>
+              <button class="btn sm" aria-label={`Uninstall ${a.name}`} onclick={() => pick([a])}>Uninstall</button></div>
           {:else}<div class="empty">Nothing matches.</div>{/each}
         </div>
       {/if}
@@ -111,4 +122,11 @@
       {/if}
     {/if}
   </div>
+  {#if tab === 'uninstall' && picked.length}
+    <div class="foot">
+      <div class="grow"><b>{picked.length} {picked.length === 1 ? 'app' : 'apps'} selected</b><div class="sub">Next: see everything that would be removed.</div></div>
+      <button class="btn" onclick={() => (marked = [])}>Clear selection</button>
+      <button class="btn primary" onclick={() => pick(picked)}>Continue</button>
+    </div>
+  {/if}
 {/if}
