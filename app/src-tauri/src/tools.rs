@@ -275,8 +275,8 @@ fn scan_clean(app: &AppHandle, home: &Path) -> Out<Vec<Item>> {
         c = command("/bin/bash");
         c.arg(engine(app)?.join("../../bin/clean.sh")).arg("--dry-run");
     }
-    // The engine heads each part with an arrow. A Mac without extra drives or admin rights has 13.
-    const PARTS: usize = 13;
+    // The engine heads each part with an arrow. An Apple silicon Mac without extra drives or admin rights has 14.
+    const PARTS: usize = 14;
     let (mut part, mut name) = (0, String::from("Getting ready"));
     stream(c, |raw| {
         let text = plain(raw);
