@@ -6,6 +6,7 @@
   import Confirm from './Confirm.svelte';
   import Busy from './Busy.svelte';
   import Check from './Check.svelte';
+  import Explain from './Explain.svelte';
   import Segmented from './Segmented.svelte';
 
   let {
@@ -17,6 +18,7 @@
 
   let s = $derived(scanOf(id));
   let asking = $state(false);
+  let explaining = $state(null);
   let working = $state(false);
   const locked = (i) => i.advice === 'keep';
   let items = $derived(s.items ?? []);
@@ -106,7 +108,7 @@
       <div class="trow th">
         <Check label="Select all shown" disabled={!open.length} checked={open.length > 0 && open.every((i) => i.checked)}
           some={open.some((i) => i.checked)} onchange={(on) => tick(open, on)} />
-        <span>Item</span><span>Group</span><span>Advice</span><span class="num">Size</span><span></span>
+        <span>Item</span><span>Group</span><span>Advice</span><span class="num">Size</span><span></span><span></span>
       </div>
       {#each shown.slice(0, limit) as item (item.path)}
         <div class="trow">
@@ -115,6 +117,7 @@
           <span class="sub">{item.group}</span>
           <span><i class="tag {WORD[item.advice][0]}">{WORD[item.advice][1]}</i></span>
           <span class="num">{item.size ? bytes(item.size) : '—'}</span>
+          <button class="btn sm" aria-label={`Explain ${item.name}`} onclick={() => (explaining = { name: item.name, path: item.path, group: item.group, size: bytes(item.size), advice: WORD[item.advice][1], why: item.why })}>Explain</button>
           <button class="btn sm" aria-label={`Show ${item.name} in Finder`} onclick={() => invoke('reveal', { path: item.path }).catch((e) => (s.error = String(e)))}>Show</button>
         </div>
       {:else}
@@ -144,3 +147,4 @@
       : warn}
     yes={verb} ok={go} cancel={() => (asking = false)} />
 {/if}
+{#if explaining}<Explain subject={explaining} close={() => (explaining = null)} />{/if}

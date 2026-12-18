@@ -6,6 +6,7 @@
   import Overview from './Overview.svelte';
   import Picker from './Picker.svelte';
   import Toggle from './Toggle.svelte';
+  import AiSettings from './AiSettings.svelte';
   import Segmented from './Segmented.svelte';
   import Apps from './Apps.svelte';
   import Optimize from './Optimize.svelte';
@@ -125,6 +126,7 @@
               <Segmented label="Theme" value={look} options={[['auto', 'Auto'], ['studio', 'Light'], ['night', 'Dark']]} onchange={(v) => (look = v)} />
             </div></div>
           </div>
+          <AiSettings />
           <div class="set">
             <h2>General</h2>
             <div class="card">

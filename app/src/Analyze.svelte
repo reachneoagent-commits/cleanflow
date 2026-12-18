@@ -4,6 +4,7 @@
   import Ring from './Ring.svelte';
   import Busy from './Busy.svelte';
   import Confirm from './Confirm.svelte';
+  import Explain from './Explain.svelte';
   import { bytes } from './format.js';
   import { settings } from './store.svelte.js';
 
@@ -15,6 +16,7 @@
   let note = $state('');
   let view = $state('rings');
   let asking = $state(null);
+  let explaining = $state(null);
 
   let entries = $derived([...(data?.entries ?? [])].sort((a, b) => b.size - a.size));
   let total = $derived(data?.total_size ?? 0);
@@ -88,6 +90,7 @@
             <i style="background:{COLORS[i] ?? 'var(--off)'}"></i>
             <span>{#if e.is_dir}<button class="plain" onclick={() => into(e)}>{e.name} ›</button>{:else}{e.name}{/if}</span>
             <span class="num">{bytes(e.size)}</span>
+            <button class="btn sm" aria-label={`Explain ${e.name}`} onclick={() => (explaining = { name: e.name, path: e.path, group: e.is_dir ? 'Folder' : 'File', size: bytes(e.size), advice: 'none', why: '' })}>Explain</button>
             <button class="btn sm" aria-label={`Show ${e.name} in Finder`} onclick={() => invoke('reveal', { path: e.path }).catch((x) => (error = String(x)))}>Show</button>
             <button class="btn sm" aria-label={`Move ${e.name} to the Trash`} onclick={() => (asking = e)}>Trash</button>
           </div>
@@ -101,3 +104,4 @@
     body={settings.practice ? 'Practice mode is on, so nothing will change.' : `${asking.path} (${bytes(asking.size)}). Check that you do not need it. You can put it back from History.`}
     yes="Move to Trash" ok={trash} cancel={() => (asking = null)} />
 {/if}
+{#if explaining}<Explain subject={explaining} close={() => (explaining = null)} />{/if}
