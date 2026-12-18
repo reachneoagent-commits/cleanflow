@@ -333,9 +333,11 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "cleanflow"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "objc2-foundation",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",

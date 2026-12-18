@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-//! View-only: this build runs the engine's status reader and `ps`, nothing else.
+//! Window, menu bar and status reading. The screens' commands are in `tools`.
+
+mod safety;
+mod tools;
 
 use std::collections::HashMap;
 use std::process::Command;
@@ -144,7 +147,14 @@ async fn top_apps() -> Result<TopApps, String> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![HIDDEN])))
-        .invoke_handler(tauri::generate_handler![status, top_apps, open_main])
+        .invoke_handler(tauri::generate_handler![
+            status, top_apps, open_main,
+            tools::settings_get, tools::settings_set, tools::scan, tools::remove, tools::history, tools::put_back,
+            tools::reveal, tools::open_trash, tools::apps, tools::updates, tools::update_app, tools::startup,
+            tools::set_startup, tools::optimize_list, tools::optimize_run, tools::slim_scan, tools::slim_run,
+            tools::analyze, tools::machine, tools::quit_app
+        ])
+        .manage(tools::Seen::default())
         .setup(|app| {
             menu_bar_icon(app.handle())?;
             if !std::env::args().any(|a| a == HIDDEN) {

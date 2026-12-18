@@ -1,0 +1,27 @@
+// Kept outside the screens, so a scan is still there after switching menus.
+import { invoke } from '@tauri-apps/api/core';
+
+export const settings = $state({ practice: true, never: [], loaded: false });
+export const loadSettings = () => invoke('settings_get').then((s) => Object.assign(settings, s, { loaded: true }));
+export async function saveSettings(change) {
+  Object.assign(settings, change);
+  await invoke('settings_set', { settings: { practice: settings.practice, never: [...settings.never] } });
+}
+
+// Every screen's slot is made up front: creating one while drawing would stop Svelte.
+const empty = () => ({ items: null, busy: false, error: '', note: '', failed: [], cat: '' });
+const scans = $state(Object.fromEntries(['clean', 'purge', 'installers', 'devai', 'leftovers', 'slim'].map((k) => [k, empty()])));
+export const scanOf = (key) => scans[key];
+export async function runScan(key, command, args) {
+  const s = scanOf(key);
+  if (s.busy) return;
+  Object.assign(s, { busy: true, error: '', note: '', failed: [] });
+  try {
+    const items = await invoke(command, args);
+    s.items = items.map((i) => ({ ...i }));
+    s.cat = items[0]?.group ?? '';
+  } catch (e) {
+    s.error = String(e);
+  }
+  s.busy = false;
+}

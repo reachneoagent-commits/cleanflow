@@ -4,6 +4,14 @@
   import { NAV } from './nav.js';
   import Status from './Status.svelte';
   import Ring from './Ring.svelte';
+  import Picker from './Picker.svelte';
+  import Apps from './Apps.svelte';
+  import Optimize from './Optimize.svelte';
+  import Analyze from './Analyze.svelte';
+  import Slim from './Slim.svelte';
+  import DevAi from './DevAi.svelte';
+  import History from './History.svelte';
+  import { settings, loadSettings, saveSettings } from './store.svelte.js';
   import { bytes, pct } from './format.js';
 
   let screen = $state('home');
@@ -34,7 +42,14 @@
   watch((status, top) => { data = status; apps = top; error = ''; }, (e) => (error = e));
 
   let disk = $derived(data?.disks?.find((d) => d.mount === '/') ?? data?.disks?.[0]);
-  let label = $derived(NAV.find((n) => n.id === screen)?.label);
+  loadSettings().catch((e) => (error = String(e)));
+
+  let folder = $state('');
+  function keepFolder() {
+    const path = folder.trim().replace(/\/+$/, '');
+    if (path.startsWith('/') || path.startsWith('~/')) saveSettings({ never: [...settings.never, path] });
+    folder = '';
+  }
 </script>
 
 <div class="drag" data-tauri-drag-region></div>
@@ -53,8 +68,39 @@
   <main>
     <section class="on" id={screen === 'status' ? 'status' : undefined}>
       {#if error}<div class="advice c" role="alert">Could not read this Mac: {error}</div>{/if}
-      {#if screen === 'settings'}
+      {#if screen === 'clean'}
+        <Picker id="clean" title="Clean" intro="Caches and logs your Mac can rebuild." scanning="Scanning. This can take a few minutes…" />
+      {:else if screen === 'purge'}
+        <Picker id="purge" title="Project junk" intro="Build folders in your code projects. They come back when you rebuild." scanning="Searching your projects…" />
+      {:else if screen === 'installers'}
+        <Picker id="installers" title="Installers" intro="Downloaded installer files you may no longer need." />
+      {:else if screen === 'apps'}
+        <Apps />
+      {:else if screen === 'optimize'}
+        <Optimize />
+      {:else if screen === 'analyze'}
+        <Analyze />
+      {:else if screen === 'slim'}
+        <Slim />
+      {:else if screen === 'devai'}
+        <DevAi />
+      {:else if screen === 'history'}
+        <History back={() => (screen = 'settings')} />
+      {:else if screen === 'settings'}
         <div class="head"><h1>Settings</h1></div>
+        <div class="row"><span class="grow"><b>Practice mode</b><div class="sub">Shows what would happen and changes nothing. Turn it off to really clean.</div></span>
+          <button class="btn sm" class:soft={!settings.practice} aria-pressed={settings.practice} disabled={!settings.loaded}
+            onclick={() => saveSettings({ practice: !settings.practice })}>{settings.practice ? 'On' : 'Off'}</button>
+        </div>
+        <div class="row"><span class="grow"><b>Never clean these</b><div class="sub">Always kept: Ai Projects, ReachNeoVault, AI chat history, models, keys, Mail, Messages and cloud folders.</div>
+          {#each settings.never as path, i}
+            <div class="sub">{path} <button class="plain link" onclick={() => saveSettings({ never: settings.never.filter((_, j) => j !== i) })}>Remove</button></div>
+          {/each}
+          <form onsubmit={(e) => { e.preventDefault(); keepFolder(); }}><input class="search" placeholder="~/folder to keep" aria-label="Folder to keep" bind:value={folder} /></form>
+        </span></div>
+        <div class="row"><span class="grow"><b>History</b><div class="sub">What Cleanflow moved to the Trash, and putting it back.</div></span>
+          <button class="btn soft sm" onclick={() => (screen = 'history')}>Open</button>
+        </div>
         <div class="row"><span class="grow"><b>Look</b><div class="sub">Auto follows your Mac's light or dark setting.</div></span>
           <div class="seg">
             {#each [['auto', 'Auto'], ['studio', 'Light'], ['night', 'Dark']] as [value, name]}
@@ -65,9 +111,7 @@
         <div class="row"><span class="grow"><b>Open at login</b><div class="sub">Keeps the menu bar icon there after a restart.</div></span>
           <button class="btn sm" class:soft={!atLogin} aria-pressed={atLogin} onclick={toggleLogin}>{atLogin ? 'On' : 'Off'}</button>
         </div>
-        <div class="guard">This version only reads information. It cannot clean, delete or quit anything.</div>
-      {:else if screen !== 'home' && screen !== 'status'}
-        <div class="center"><h1>{label}</h1><div class="sub">Not in this version yet. Nothing here can change your Mac.</div></div>
+        <div class="row"><span class="grow"><b>About</b><div class="sub">Built on the open-source Mole command-line tool (GPL-3.0).</div></span></div>
       {:else if !data}
         <div class="center"><div class="sub">Reading your Mac…</div></div>
       {:else if screen === 'status'}

@@ -1,0 +1,6 @@
+Every menu item now works: Clean, Apps, Optimize, Analyze, Project junk, Installers, Slim apps, Dev & AI, Status, Settings and History.
+
+- Starts in **Practice mode**: nothing changes until you turn it off in Settings.
+- Removals go to the Trash and can be put back from History.
+- macOS asks before Cleanflow can read folders such as Downloads. Allow it, or those scans wait.
+- Not Apple-signed: on first launch, allow it in System Settings → Privacy & Security.

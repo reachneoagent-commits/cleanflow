@@ -1,6 +1,6 @@
 <script>
   import Ring from './Ring.svelte';
-  let { v } = $props();
+  let { v, quit = null } = $props();
 </script>
 
 <div class="dt" data-p={v.k}>
@@ -22,7 +22,8 @@
       <h3>{v.list.title}</h3>
       <table>
         <thead><tr><th>Name</th><th>{v.list.col}</th></tr></thead>
-        <tbody>{#each v.list.rows as [name, value]}<tr><td>{name}</td><td>{value}</td></tr>{/each}</tbody>
+        <tbody>{#each v.list.rows as [name, value]}<tr><td>{name}</td><td>{value}</td>
+          {#if quit}<td><button class="btn soft sm" onclick={() => quit(name)}>Quit</button></td>{/if}</tr>{/each}</tbody>
       </table>
     </div>
   {/if}

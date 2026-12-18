@@ -31,6 +31,7 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - name: Build
         run: |
+          app/scripts/check-adapter.sh
           app/scripts/build-engine.sh
           cd app
           npm ci
@@ -45,4 +46,4 @@ jobs:
           VERSION="$(python3 -c 'import json;print(json.load(open("app/src-tauri/tauri.conf.json"))["version"])')"
           cd app/src-tauri/target/universal-apple-darwin/release/bundle/dmg
           shasum -a 256 *.dmg > SHA256SUMS.txt
-          gh release create "v$VERSION" *.dmg SHA256SUMS.txt --target "$GITHUB_SHA" --title "Cleanflow $VERSION" --notes "Early version: shows your Mac's status. It only reads; nothing is cleaned or removed." --latest
+          gh release create "v$VERSION" *.dmg SHA256SUMS.txt --target "$GITHUB_SHA" --title "Cleanflow $VERSION" --notes-file "$GITHUB_WORKSPACE/rebrand/release-notes.md" --latest
