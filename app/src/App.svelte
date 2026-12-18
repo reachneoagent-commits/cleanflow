@@ -138,6 +138,9 @@
               <div class="line"><span class="grow"><b>Open at login</b><div class="sub">Keeps the menu bar icon there after a restart.</div></span>
                 <Toggle label="Open at login" checked={atLogin} onchange={toggleLogin} />
               </div>
+              <div class="line"><span class="grow"><b>GPU and memory in the menu bar</b><div class="sub">Live use beside the Cleanflow icon.</div></span>
+                <Toggle label="GPU and memory in the menu bar" checked={settings.meter} disabled={!settings.loaded} onchange={(on) => saveSettings({ meter: on })} />
+              </div>
               <div class="line"><span class="grow"><b>About</b><div class="sub">Built on the open-source Mole command-line tool (GPL-3.0).</div></span></div>
             </div>
           </div>

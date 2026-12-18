@@ -2,6 +2,7 @@
 //! Window, menu bar and status reading. The screens' commands are in `tools`.
 
 mod ai;
+mod meter;
 mod safety;
 mod tools;
 
@@ -61,7 +62,7 @@ fn menu_bar_icon(app: &AppHandle) -> tauri::Result<()> {
             &MenuItem::with_id(app, "quit", "Quit Cleanflow", true, None::<&str>)?,
         ],
     )?;
-    TrayIconBuilder::new()
+    TrayIconBuilder::with_id("main")
         .icon_templated(tauri::include_image!("icons/tray.png"))
         .tooltip("Cleanflow")
         .menu(&menu)
@@ -163,6 +164,7 @@ fn main() {
         .manage(tools::Seen::default())
         .setup(|app| {
             menu_bar_icon(app.handle())?;
+            meter::start(app.handle().clone());
             if !std::env::args().any(|a| a == HIDDEN) {
                 open_main(app.handle().clone(), None);
             }

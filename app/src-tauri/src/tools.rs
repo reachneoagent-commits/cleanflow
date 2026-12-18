@@ -36,11 +36,18 @@ pub struct Item {
 pub struct Settings {
     pub practice: bool,
     pub never: Vec<String>,
+    /// GPU and memory beside the menu bar icon.
+    #[serde(default = "on")]
+    pub meter: bool,
+}
+
+fn on() -> bool {
+    true
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { practice: true, never: Vec::new() }
+        Settings { practice: true, never: Vec::new(), meter: true }
     }
 }
 
@@ -60,6 +67,10 @@ fn settings_of(app: &AppHandle) -> Out<Settings> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
         Err(e) => Err(e.to_string()),
     }
+}
+
+pub fn meter_on(app: &AppHandle) -> bool {
+    settings_of(app).is_ok_and(|s| s.meter)
 }
 
 fn never_of(settings: &Settings, home: &Path) -> Vec<PathBuf> {

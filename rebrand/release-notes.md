@@ -1,3 +1,5 @@
+0.7.0: Live GPU and memory use beside the Cleanflow menu bar icon. Turn it off in Settings, under General.
+
 0.6.0: The menu bar panel now recommends a next step and has "Free up" buttons for disk and memory.
 
 0.5.0: "Explain" can now use NVIDIA NIM: add your key in Settings and pick a model from NVIDIA's list.
