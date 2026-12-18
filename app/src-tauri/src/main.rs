@@ -95,7 +95,7 @@ async fn status() -> Result<String, String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let mut command = Command::new(exe.with_file_name("cleanflow-status"));
         command.arg("--json");
-        run(command)
+        run(command).map(meter::same_memory)
     })
     .await
     .map_err(|e| e.to_string())?

@@ -21,6 +21,24 @@ fn read(program: &str, args: &[&str]) -> Option<String> {
 /// Five minutes of readings, one every two seconds.
 const KEPT: usize = 150;
 
+/// Replaces the engine's memory figure (total less what is free for use) with the Activity Monitor one,
+/// so the menu bar, panel and screens agree. Left as it was if anything cannot be read.
+pub fn same_memory(status: String) -> String {
+    let used = read("/usr/bin/vm_stat", &[]).and_then(|s| memory_from(&s)).map(|(a, w, c)| a + w + c);
+    with_memory(&status, used).unwrap_or(status)
+}
+
+fn with_memory(status: &str, used: Option<u64>) -> Option<String> {
+    let mut all: serde_json::Value = serde_json::from_str(status).ok()?;
+    let memory = all.get_mut("memory")?;
+    let total = memory["total"].as_u64().filter(|t| *t > 0)?;
+    let used = used?.min(total);
+    memory["used"] = used.into();
+    memory["available"] = (total - used).into();
+    memory["used_percent"] = (used as f64 * 100.0 / total as f64).into();
+    Some(all.to_string())
+}
+
 #[derive(Serialize, Clone, Default)]
 pub struct Sample {
     gpu: Option<u64>,
@@ -159,14 +177,15 @@ fn glyph(c: char) -> [u8; 7] {
 }
 
 const HEIGHT: u32 = 36;
-/// Each dot is 2 pixels, so a letter and its space take 12. "GPU 100%" is the longest line.
+/// Each dot is 2 pixels, so a letter and its space take 12.
 const CELL: u32 = 12;
-const CHARS: u32 = 8;
+/// Where the figures start: a narrow gap after "GPU".
+const VALUE: u32 = 3 * CELL + 6;
 
-/// The icon, then the two lines. The width never changes, so neighbours do not jump.
+/// The icon, then the two lines. The width fits "100%" and never changes, so neighbours do not jump.
 fn draw(gpu: Option<u64>, ram: Option<u64>) -> Image<'static> {
-    let left = HEIGHT + 6;
-    let width = left + CHARS * CELL;
+    let left = HEIGHT + 4;
+    let width = left + VALUE + 4 * CELL - 2;
     let mut rgba = vec![0u8; (width * HEIGHT * 4) as usize];
     let mut put = |x: u32, y: u32, alpha: u8| rgba[((y * width + x) * 4 + 3) as usize] = alpha;
     for y in 0..HEIGHT {
@@ -177,11 +196,11 @@ fn draw(gpu: Option<u64>, ram: Option<u64>) -> Image<'static> {
     }
     for (line, (name, value)) in [("GPU", gpu), ("RAM", ram)].into_iter().enumerate() {
         let value = value.map_or("--".to_string(), |v| format!("{}%", v.min(100)));
-        let text = format!("{name}{value:>5}");
-        for (i, c) in text.chars().enumerate() {
+        let spots = name.chars().zip((0..).step_by(CELL as usize)).chain(value.chars().zip((VALUE..).step_by(CELL as usize)));
+        for (c, at) in spots {
             for (row, bits) in glyph(c).into_iter().enumerate() {
                 for col in (0..5).filter(|col| bits & (16 >> col) != 0) {
-                    let (x, y) = (left + i as u32 * CELL + col * 2, 2 + line as u32 * 18 + row as u32 * 2);
+                    let (x, y) = (left + at + col * 2, 2 + line as u32 * 18 + row as u32 * 2);
                     for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                         put(x + dx, y + dy, 255);
                     }
@@ -274,8 +293,8 @@ mod tests {
     #[test]
     fn the_picture_has_a_fixed_size() {
         for image in [draw(None, None), draw(Some(100), Some(7))] {
-            assert_eq!((image.width(), image.height()), (138, 36));
-            assert_eq!(image.rgba().len(), 138 * 36 * 4);
+            assert_eq!((image.width(), image.height()), (128, 36));
+            assert_eq!(image.rgba().len(), 128 * 36 * 4);
         }
     }
 
@@ -291,6 +310,13 @@ mod tests {
         assert_eq!(now["WindowServer"], 160);
         let before = HashMap::from([("WindowServer".to_string(), 60)]);
         assert_eq!(busiest(&before, &now, 1000), [("WindowServer".to_string(), 10.0)]);
+    }
+
+    #[test]
+    fn the_screens_get_the_same_memory_figure() {
+        let out = with_memory(r#"{"memory":{"total":200,"used":90,"available":110,"used_percent":45.0,"pressure":"normal"},"x":1}"#, Some(78)).unwrap();
+        assert!(out.contains(r#""used":78"#) && out.contains(r#""available":122"#) && out.contains(r#""used_percent":39.0"#) && out.contains(r#""x":1"#), "{out}");
+        assert_eq!(with_memory("not json", Some(1)), None);
     }
 
     /// Prints the live readings: cargo test live_readings -- --ignored --nocapture

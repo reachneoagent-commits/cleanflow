@@ -1,3 +1,5 @@
+0.7.1: Tighter GPU and memory readout in the menu bar. The panel and screens now show the same memory figure as the menu bar, counted as Activity Monitor does.
+
 0.7.0: Live GPU and memory use beside the Cleanflow menu bar icon. Turn it off in Settings, under General. New GPU, CPU and Memory tabs, in the menu bar panel and on the Status screen, show five minutes of history and which apps are using them.
 
 0.6.0: The menu bar panel now recommends a next step and has "Free up" buttons for disk and memory.
