@@ -3,6 +3,8 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import Tiles from './Tiles.svelte';
   import Detail from './Detail.svelte';
+  import Live from './Live.svelte';
+  import Segmented from './Segmented.svelte';
   import { panels } from './panels.js';
   import { watch, applyLook } from './read.js';
   import { bytes } from './format.js';
@@ -11,6 +13,7 @@
   let apps = $state({ memory: [], cpu: [] });
   let error = $state('');
   let picked = $state('mem');
+  let tab = $state('all');
   let all = $derived(data ? panels(data, apps) : []);
   let v = $derived(all.find((p) => p.k === picked) ?? all[0]);
 
@@ -45,7 +48,9 @@
       </div>
     </div>
     {#if error}<div class="advice" role="alert">Could not read this Mac: {error}</div>{/if}
-    {#if tip}
+    <Segmented label="What to show" value={tab} options={[['all', 'Overview'], ['gpu', 'GPU'], ['cpu', 'CPU'], ['mem', 'Memory']]} onchange={(v) => (tab = v)} />
+    {#if tab !== 'all'}<Live kind={tab} {apps} />{/if}
+    {#if tip && tab === 'all'}
       <div class="card tip">
         <div class="sub">Recommended</div>
         <b>{tip.title}</b>
@@ -53,7 +58,7 @@
         <button class="btn sm" onclick={tip.run}>{tip.button}</button>
       </div>
     {/if}
-    {#if v}
+    {#if v && tab === 'all'}
       <Tiles {all} picked={v.k} pick={(k) => (picked = k)} />
       <div class="free">
         <button class="btn sm" onclick={() => go('clean')}>Free up disk</button>
