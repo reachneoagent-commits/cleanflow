@@ -1,14 +1,14 @@
 //! Every screen's commands. Scans only look; `remove` and `put_back` are the file changes.
 
 use std::collections::{HashMap, HashSet};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::safety;
 
@@ -102,6 +102,61 @@ fn output(mut c: Command) -> Out<String> {
     Ok(text)
 }
 
+/// What a long task is doing right now, for the screen that is waiting on it.
+#[derive(Serialize, Clone)]
+struct Progress<'a> {
+    task: &'a str,
+    step: &'a str,
+    done: usize,
+    total: usize,
+    detail: &'a str,
+}
+
+fn tell(app: &AppHandle, task: &str, step: &str, done: usize, total: usize, detail: &str) {
+    let _ = app.emit("progress", Progress { task, step, done, total, detail });
+}
+
+/// Drops terminal colour codes.
+fn plain(line: &str) -> String {
+    let mut out = String::new();
+    let mut code = false;
+    for c in line.chars() {
+        match c {
+            '\u{1b}' => code = true,
+            _ if code => code = !c.is_ascii_alphabetic(),
+            '\r' => out.clear(),
+            _ => out.push(c),
+        }
+    }
+    out.trim().to_string()
+}
+
+/// Like `output`, but hands each line over as it arrives.
+fn stream(mut c: Command, mut line: impl FnMut(&str)) -> Out<String> {
+    let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    // Read errors on their own thread, so a chatty task can never stall.
+    let mut stderr = child.stderr.take().ok_or("no error stream")?;
+    let errors = std::thread::spawn(move || {
+        let mut text = Vec::new();
+        let _ = stderr.read_to_end(&mut text);
+        String::from_utf8_lossy(&text).trim().to_string()
+    });
+    let mut reader = BufReader::new(child.stdout.take().ok_or("no output stream")?);
+    let (mut text, mut raw) = (String::new(), Vec::new());
+    while reader.read_until(b'\n', &mut raw).map_err(|e| e.to_string())? > 0 {
+        let part = String::from_utf8_lossy(&raw).into_owned();
+        line(part.trim_end_matches('\n'));
+        text.push_str(&part);
+        raw.clear();
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let err = errors.join().unwrap_or_default();
+    if !status.success() {
+        return Err(if err.is_empty() { text.trim().to_string() } else { err });
+    }
+    Ok(text)
+}
+
 /// The engine shipped inside the app; a source checkout in development.
 fn engine(app: &AppHandle) -> Out<PathBuf> {
     let packaged = app.path().resource_dir().map_err(|e| e.to_string())?.join("engine");
@@ -190,8 +245,14 @@ fn advice(path: &str) -> (&'static str, &'static str) {
     }
 }
 
-fn finish(seen: &Seen, kind: &str, home: &Path, never: &[PathBuf], mut items: Vec<Item>) -> Vec<Item> {
-    for item in &mut items {
+fn finish(app: &AppHandle, seen: &Seen, kind: &str, home: &Path, never: &[PathBuf], mut items: Vec<Item>) -> Vec<Item> {
+    let total = items.len();
+    let mut told = Instant::now();
+    for (n, item) in items.iter_mut().enumerate() {
+        if n == 0 || told.elapsed() > Duration::from_millis(150) {
+            tell(app, kind, "Checking what is safe to remove", n, total, &short(&item.path, home));
+            told = Instant::now();
+        }
         if let Err(why) = safety::check(Path::new(&item.path), home, never) {
             item.advice = "keep";
             item.why = format!("Cleanflow will not remove it: {why}.");
@@ -214,7 +275,19 @@ fn scan_clean(app: &AppHandle, home: &Path) -> Out<Vec<Item>> {
         c = command("/bin/bash");
         c.arg(engine(app)?.join("../../bin/clean.sh")).arg("--dry-run");
     }
-    output(c)?;
+    // The engine heads each part with an arrow. A Mac without extra drives or admin rights has 13.
+    const PARTS: usize = 13;
+    let (mut part, mut name) = (0, String::from("Getting ready"));
+    stream(c, |raw| {
+        let text = plain(raw);
+        if let Some(next) = text.strip_prefix("\u{27a4} ") {
+            part = (part + 1).min(PARTS);
+            name = next.to_string();
+            tell(app, "clean", &name, part, PARTS, "");
+        } else if !text.is_empty() {
+            tell(app, "clean", &name, part, PARTS, &text);
+        }
+    })?;
     let fresh = list.metadata().and_then(|m| m.modified()).is_ok_and(|t| t >= started);
     if !fresh {
         return Err("The engine did not write a new preview, so there is nothing to show.".into());
@@ -258,7 +331,7 @@ fn scan_installers(app: &AppHandle) -> Out<Vec<Item>> {
 }
 
 /// Caches that are safe to clear and large things worth knowing about.
-fn scan_devai(home: &Path) -> Out<Vec<Item>> {
+fn scan_devai(app: &AppHandle, home: &Path) -> Out<Vec<Item>> {
     const FOUND: &[(&str, &str, &str, &str)] = &[
         (".npm/_cacache", "npm download cache", "safe", "Downloads again when needed."),
         ("Library/Caches/pip", "pip download cache", "safe", "Downloads again when needed."),
@@ -274,7 +347,8 @@ fn scan_devai(home: &Path) -> Out<Vec<Item>> {
         (".claude", "Claude Code history", "keep", "Your chat history."),
         (".codex", "Codex history", "keep", "Your chat history."),
     ];
-    Ok(FOUND.iter().filter_map(|(rel, name, advice, why)| {
+    Ok(FOUND.iter().enumerate().filter_map(|(n, (rel, name, advice, why))| {
+        tell(app, "devai", "Measuring", n, FOUND.len(), name);
         let path = home.join(rel);
         if !path.exists() {
             return None;
@@ -309,8 +383,11 @@ fn scan_leftovers(app: &AppHandle, home: &Path, bundle: &str, name: &str, at: &s
         checked: true,
     }];
     let text = adapter(app, &["leftovers", bundle, name])?;
-    items.extend(rows(&text).filter_map(|r| {
+    let found: Vec<_> = rows(&text).collect();
+    let total = found.len();
+    items.extend(found.into_iter().enumerate().filter_map(|(n, r)| {
         let path = r.first()?.to_string();
+        tell(app, "leftovers", "Measuring leftover files", n, total, &short(&path, home));
         Path::new(&path).symlink_metadata().ok()?;
         // Shared folders can belong to more than one app, so they start unticked.
         let shared = path.contains("/Group Containers/");
@@ -343,11 +420,11 @@ pub async fn scan(app: AppHandle, kind: String, target: Option<Target>) -> Out<V
             ("clean", _) => scan_clean(&app, &home)?,
             ("purge", _) => scan_purge(&app)?,
             ("installers", _) => scan_installers(&app)?,
-            ("devai", _) => scan_devai(&home)?,
+            ("devai", _) => scan_devai(&app, &home)?,
             ("leftovers", Some(t)) => scan_leftovers(&app, &home, &t.bundle, &t.name, &t.path)?,
             _ => return Err("unknown scan".into()),
         };
-        Ok(finish(&app.state::<Seen>(), &kind, &home, &never, items))
+        Ok(finish(&app, &app.state::<Seen>(), &kind, &home, &never, items))
     }).await
 }
 
@@ -418,7 +495,10 @@ pub async fn remove(app: AppHandle, kind: String, paths: Vec<String>, label: Str
         let mut done = Removed { practice: settings.practice, count: 0, bytes: 0, failed: Vec::new() };
         let mut moved = Vec::new();
         let id = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_millis() as u64;
-        for path in paths {
+        let total = paths.len();
+        for (n, path) in paths.into_iter().enumerate() {
+            let doing = if settings.practice { "Checking (practice mode)" } else { "Moving to the Trash" };
+            tell(&app, &kind, doing, n, total, &short(&path, &home));
             let at = PathBuf::from(&path);
             let verdict = if allowed.contains(&at) { safety::check(&at, &home, &never) } else { Err("not in the last scan".into()) };
             if let Err(reason) = verdict {
@@ -460,7 +540,9 @@ pub async fn put_back(app: AppHandle, id: u64) -> Out<String> {
     blocking(move || {
         let entry = history_of(&app)?.into_iter().find(|e| e.id == id).ok_or("No such entry.")?;
         let (mut back, mut kept) = (0, 0);
-        for item in entry.items {
+        let total = entry.items.len();
+        for (n, item) in entry.items.into_iter().enumerate() {
+            tell(&app, "history", "Putting back", n, total, &item.from);
             let (from, to) = (Path::new(&item.from), Path::new(&item.to));
             if from.symlink_metadata().is_ok() || to.symlink_metadata().is_err() {
                 kept += 1;
@@ -521,14 +603,19 @@ pub async fn updates() -> Out<String> {
 }
 
 #[tauri::command]
-pub async fn update_app(cask: String) -> Out<()> {
+pub async fn update_app(app: AppHandle, cask: String) -> Out<()> {
     if cask.is_empty() || cask.starts_with('-') || !cask.chars().all(|c| c.is_ascii_alphanumeric() || "-@.+_".contains(c)) {
         return Err("Unknown app.".into());
     }
     blocking(move || {
         let mut c = command("/usr/bin/env");
         c.args(["brew", "upgrade", "--cask", &cask]);
-        output(c).map(drop)
+        stream(c, |raw| {
+            let text = plain(raw);
+            if !text.is_empty() {
+                tell(&app, "update", &cask, 0, 0, &text);
+            }
+        }).map(drop)
     }).await
 }
 
@@ -632,7 +719,19 @@ pub async fn slim_run(app: AppHandle, paths: Vec<String>) -> Out<String> {
         }
         let mut args = vec!["slim-run"];
         args.extend(paths.iter().map(String::as_str));
-        let text = adapter(&app, &args)?;
+        let mut c = command("/bin/bash");
+        c.arg(engine(&app)?.join("adapter.sh")).args(&args);
+        let (mut n, total) = (0, paths.len());
+        tell(&app, "slim", "Slimming", n, total, "");
+        let text = stream(c, |raw| {
+            let text = plain(raw);
+            if let Some(row) = text.strip_prefix("CF\t") {
+                n += 1;
+                tell(&app, "slim", "Slimming", n, total, row.split('\t').nth(1).unwrap_or(""));
+            } else if !text.is_empty() {
+                tell(&app, "slim", "Slimming", n, total, &text);
+            }
+        })?;
         let done = rows(&text).filter(|r| r.first() == Some(&"ok")).count();
         let failed: Vec<String> = rows(&text).filter(|r| r.first() == Some(&"failed") && r.len() >= 3)
             .map(|r| format!("{}: {}", file_name(r[1]), r[2])).collect();
@@ -754,6 +853,16 @@ pub async fn quit_app(name: String) -> Out<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn lines_arrive_as_they_are_printed() {
+        let mut c = std::process::Command::new("/bin/sh");
+        c.args(["-c", "printf '\\033[1;35m> One\\033[0m\\nrow\\nlast'"]);
+        let mut seen = Vec::new();
+        let all = super::stream(c, |l| seen.push(super::plain(l))).unwrap();
+        assert_eq!(seen, ["> One", "row", "last"]);
+        assert!(all.ends_with("row\nlast"));
+    }
+
     #[test]
     fn reads_the_preview_list() {
         let found = super::parse_clean_list("# notes\n\n=== Browsers ===\n/a/b  # 1.5MB\n/c # d  # size unknown\nnot a path\n");

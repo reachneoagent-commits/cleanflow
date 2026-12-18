@@ -1,5 +1,6 @@
 // Kept outside the screens, so a scan is still there after switching menus.
 import { invoke } from '@tauri-apps/api/core';
+import { begin } from './progress.svelte.js';
 
 export const settings = $state({ practice: true, never: [], loaded: false });
 export const loadSettings = () => invoke('settings_get').then((s) => Object.assign(settings, s, { loaded: true }));
@@ -15,6 +16,7 @@ export const scanOf = (key) => scans[key];
 export async function runScan(key, command, args) {
   const s = scanOf(key);
   if (s.busy) return;
+  begin(key);
   Object.assign(s, { busy: true, error: '', note: '', failed: [] });
   try {
     const items = await invoke(command, args);

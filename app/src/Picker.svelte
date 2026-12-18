@@ -3,6 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { scanOf, runScan, settings } from './store.svelte.js';
   import { bytes, found as removable } from './format.js';
+  import { begin } from './progress.svelte.js';
   import Confirm from './Confirm.svelte';
   import Busy from './Busy.svelte';
   import Check from './Check.svelte';
@@ -43,6 +44,7 @@
   async function go() {
     asking = false;
     working = true;
+    begin(id);
     const paths = picked.map((i) => i.path);
     try {
       let note;
@@ -87,9 +89,9 @@
   {#each s.failed.slice(0, 4) as f}<div class="advice">{f.path}: {f.reason}</div>{/each}
 
   {#if s.busy}
-    <Busy text={scanning} />
+    <Busy task={id} text={scanning} />
   {:else if working}
-    <Busy text="Working…" sub="Please leave Cleanflow open." />
+    <Busy task={id} text="Working…" sub="Please leave Cleanflow open." />
   {:else if !s.items}
     <div class="center">
       <h2>Ready when you are</h2>

@@ -72,7 +72,8 @@
       {/if}
       <button class="item" class:on={screen === n.id} aria-current={screen === n.id ? 'page' : undefined} onclick={() => (screen = n.id)}>
         {@html n.svg}<span>{n.label}</span>
-        {#if n.id === 'clean' && scanOf('clean').items}<em>{bytes(found(scanOf('clean').items))}</em>{/if}
+        {#if scanOf(n.id)?.busy}<b class="spin small" role="img" aria-label="working"></b>
+        {:else if n.id === 'clean' && scanOf('clean').items}<em>{bytes(found(scanOf('clean').items))}</em>{/if}
       </button>
     {/each}
   </nav>

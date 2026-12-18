@@ -8,6 +8,7 @@
   let error = $state('');
   let asking = $state(false);
   let running = $state(false);
+  let step = $state(0);
   let selected = $state('');
   invoke('optimize_list')
     .then((list) => { tasks = list.map(([id, name, what]) => ({ id, name, what, on: false, result: '', state: '' })); selected = tasks[0]?.id; })
@@ -19,7 +20,9 @@
   async function go() {
     asking = false;
     running = true;
+    step = 0;
     for (const t of picked) {
+      step += 1;
       selected = t.id;
       t.state = 'Running…';
       try {
@@ -58,7 +61,8 @@
 </div>
 <div class="foot">
   <div class="grow">
-    <b>{picked.length} selected</b>
+    <b>{running ? `Running ${step} of ${picked.length}: ${current?.name}` : `${picked.length} selected`}</b>
+    {#if running}<div class="meter" role="progressbar" aria-label="Running tasks" aria-valuemin="0" aria-valuemax={picked.length} aria-valuenow={step - 1}><i style="width:{((step - 1) / picked.length) * 100}%"></i></div>{/if}
     <div class="sub">{settings.practice ? 'Practice mode is on: tasks only report what they would do.' : 'Some tasks cannot be undone.'}</div>
   </div>
   <button class="btn primary" disabled={!picked.length || running} onclick={() => (asking = true)}>{running ? 'Running…' : 'Run selected'}</button>

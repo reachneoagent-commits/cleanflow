@@ -6,6 +6,7 @@
   import Confirm from './Confirm.svelte';
   import Explain from './Explain.svelte';
   import { bytes } from './format.js';
+  import { begin } from './progress.svelte.js';
   import { settings } from './store.svelte.js';
 
   const COLORS = ['#ED6082', '#7aa7f0', '#2fae9a', '#e0a040', '#8d9db0', '#a27ae0'];
@@ -24,6 +25,7 @@
 
   async function load(path) {
     busy = true;
+    begin('analyze');
     error = '';
     try {
       data = JSON.parse(await invoke('analyze', { path }));
@@ -66,7 +68,7 @@
   {#if error}<div class="advice" role="alert">{error}</div>{/if}
   {#if note}<div class="guard" role="status">{note}</div>{/if}
   {#if busy}
-    <Busy text="Measuring folders…" sub="Large folders can take a minute." />
+    <Busy task="analyze" text="Measuring folders…" sub="Large folders can take a minute." />
   {:else if !data}
     <div class="center"><h2>Look at your home folder</h2><div class="sub">Scanning only looks.</div><button class="btn primary" onclick={() => load(null)}>Start scan</button></div>
   {:else}

@@ -1,17 +1,24 @@
 <script>
   import { invoke } from '@tauri-apps/api/core';
   import { bytes } from './format.js';
+  import { begin } from './progress.svelte.js';
+  import Busy from './Busy.svelte';
   let { back } = $props();
   let entries = $state(null);
   let note = $state('');
   const load = () => invoke('history').then((h) => (entries = h)).catch((e) => (note = String(e)));
   load();
+  let working = $state(false);
   async function putBack(id) {
+    if (working) return;
+    working = true;
+    begin('history');
     try {
       note = await invoke('put_back', { id });
     } catch (e) {
       note = String(e);
     }
+    working = false;
   }
   const size = (e) => e.items.reduce((n, i) => n + i.size, 0);
 </script>
@@ -24,6 +31,7 @@
   </div>
 </div>
 <div class="content">
+  {#if working}<div style="display:flex;min-height:200px"><Busy task="history" text="Putting items back…" sub="Please leave Cleanflow open." /></div>{/if}
   {#if note}<div class="guard" role="status">{note}</div>{/if}
   <div class="card list">
     {#each entries ?? [] as e (e.id)}

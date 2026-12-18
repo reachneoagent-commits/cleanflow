@@ -1,6 +1,7 @@
 <script>
   import { invoke } from '@tauri-apps/api/core';
   import Picker from './Picker.svelte';
+  import { begin, progress } from './progress.svelte.js';
   import Busy from './Busy.svelte';
   import Toggle from './Toggle.svelte';
   import Segmented from './Segmented.svelte';
@@ -40,6 +41,7 @@
   }
   async function update(cask) {
     busy = cask;
+    begin('update');
     error = '';
     try {
       await invoke('update_app', { cask });
@@ -92,6 +94,7 @@
           {#each updates as u}
             <div class="line"><span class="grow"><b>{u.name}</b><div class="sub">{u.installed_versions.join(', ')} → {u.current_version}</div></span>
               <button class="btn sm" disabled={!!busy} onclick={() => update(u.name)}>{busy === u.name ? 'Updating…' : 'Update'}</button></div>
+            {#if busy === u.name}<div class="line"><div class="grow"><div class="meter moving" role="progressbar" aria-label={`Updating ${u.name}`}><i></i></div><div class="sub trunc">{progress.update?.detail || 'Starting Homebrew…'}</div></div></div>{/if}
           {/each}
         </div>
       {/if}
