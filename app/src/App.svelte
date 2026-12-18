@@ -1,5 +1,6 @@
 <script>
   import { enable, disable, isEnabled } from '@tauri-apps/plugin-autostart';
+  import { listen } from '@tauri-apps/api/event';
   import { watch, applyLook } from './read.js';
   import { NAV } from './nav.js';
   import Status from './Status.svelte';
@@ -45,6 +46,9 @@
   watch((status, top) => { data = status; apps = top; error = ''; }, (e) => (error = e));
 
   loadSettings().catch((e) => (error = String(e)));
+
+  // The menu bar panel asks for a screen.
+  listen('goto', ({ payload }) => (screen = payload));
 
   let folder = $state('');
   function keepFolder() {

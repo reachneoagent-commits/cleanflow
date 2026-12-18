@@ -211,6 +211,8 @@ body.panel .win{display:block;background:none}
 body.panel main{height:100vh;border-radius:14px;background:var(--wash);padding:12px;gap:8px;overflow:auto}
 body.panel main>*{flex:none}
 body.panel .mh{font-size:16px}
+body.panel .tip{padding:10px 12px;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+body.panel .free{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 body.panel .tls{grid-template-columns:1fr 1fr;gap:8px}
 body.panel button.tl{padding:8px 12px}
 body.panel .dt{display:flex;flex-direction:column;gap:8px}

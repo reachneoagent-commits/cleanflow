@@ -10,13 +10,17 @@ use std::process::Command;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, PhysicalPosition, Rect, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Rect, WindowEvent};
 
 /// Passed by the login item, so starting the Mac does not open a window.
 const HIDDEN: &str = "--hidden";
 
+/// Brings the window up, on a given screen when the panel asks for one.
 #[tauri::command]
-fn open_main(app: AppHandle) {
+fn open_main(app: AppHandle, screen: Option<String>) {
+    if let Some(screen) = screen {
+        let _ = app.emit_to("main", "goto", screen);
+    }
     if let Some(panel) = app.get_webview_window("panel") {
         let _ = panel.hide();
     }
@@ -63,7 +67,7 @@ fn menu_bar_icon(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => open_main(app.clone()),
+            "open" => open_main(app.clone(), None),
             "quit" => app.exit(0),
             _ => {}
         })
@@ -160,7 +164,7 @@ fn main() {
         .setup(|app| {
             menu_bar_icon(app.handle())?;
             if !std::env::args().any(|a| a == HIDDEN) {
-                open_main(app.handle().clone());
+                open_main(app.handle().clone(), None);
             }
             Ok(())
         })
@@ -180,7 +184,7 @@ fn main() {
         .run(|app, event| {
             // Opening the app again (Dock, Finder, the FlowApps launcher) brings the window back.
             if let tauri::RunEvent::Reopen { .. } = event {
-                open_main(app.clone());
+                open_main(app.clone(), None);
             }
         });
 }
