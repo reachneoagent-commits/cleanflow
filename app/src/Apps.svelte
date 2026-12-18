@@ -68,42 +68,44 @@
   {/key}
 {:else}
   <div class="head">
-    <h1>Apps</h1>
+    <div><h1>Apps</h1><div class="lead">Remove apps, install updates and choose what starts at login.</div></div>
     <Segmented label="Apps view" value={tab} options={[['uninstall', 'Uninstall'], ['updates', 'Updates'], ['startup', 'Startup']]} onchange={open} />
   </div>
-  {#if error}<div class="advice c" role="alert">{error}</div>{/if}
-  {#if tab === 'uninstall'}
-    {#if !apps}<Busy text="Listing your apps…" />
+  <div class="content">
+    {#if error}<div class="advice" role="alert">{error}</div>{/if}
+    {#if tab === 'uninstall'}
+      {#if !apps}<Busy text="Listing your apps…" />
+      {:else}
+        <input class="search" placeholder={`Search ${apps.length} apps`} aria-label="Search apps" bind:value={find} />
+        <div class="card list">
+          {#each listed as a (a.path)}
+            <div class="line"><span class="grow"><b>{a.name}</b><div class="sub">{a.path}</div></span><span class="num">{a.size}</span>
+              <button class="btn sm" aria-label={`Uninstall ${a.name}`} onclick={() => pick(a)}>Uninstall</button></div>
+          {:else}<div class="empty">Nothing matches.</div>{/each}
+        </div>
+      {/if}
+    {:else if tab === 'updates'}
+      {#if !updates}{#if !error}<Busy text="Checking Homebrew…" />{/if}
+      {:else if !updates.length}<div class="center"><h2>Up to date</h2><div class="sub">Apps installed with Homebrew have no updates waiting.</div></div>
+      {:else}
+        <div class="card list">
+          {#each updates as u}
+            <div class="line"><span class="grow"><b>{u.name}</b><div class="sub">{u.installed_versions.join(', ')} → {u.current_version}</div></span>
+              <button class="btn sm" disabled={!!busy} onclick={() => update(u.name)}>{busy === u.name ? 'Updating…' : 'Update'}</button></div>
+          {/each}
+        </div>
+      {/if}
     {:else}
-      <input class="search" placeholder={`Search ${apps.length} apps`} aria-label="Search apps" bind:value={find} />
-      <div class="list">
-        {#each listed as a (a.path)}
-          <div class="row"><span class="grow"><b>{a.name}</b><div class="sub">{a.path}</div></span><em>{a.size}</em>
-            <button class="btn soft sm" onclick={() => pick(a)}>Uninstall…</button></div>
-        {/each}
-      </div>
+      <div class="sub">Turning one off stops it starting the next time you log in. You can turn it back on.</div>
+      {#if !helpers}{#if !error}<Busy text="Reading login helpers…" />{/if}
+      {:else}
+        <div class="card list">
+          {#each helpers as h (h.label)}
+            <div class="line"><span class="grow"><b>{h.label}</b></span>
+              <Toggle label={h.label} checked={h.on} onchange={() => toggle(h)} /></div>
+          {:else}<div class="empty">No login helpers of your own.</div>{/each}
+        </div>
+      {/if}
     {/if}
-  {:else if tab === 'updates'}
-    {#if !updates}{#if !error}<Busy text="Checking Homebrew…" />{/if}
-    {:else if !updates.length}<div class="center"><h2>Up to date</h2><div class="sub">Apps installed with Homebrew have no updates waiting.</div></div>
-    {:else}
-      <div class="list">
-        {#each updates as u}
-          <div class="row"><span class="grow"><b>{u.name}</b><div class="sub">{u.installed_versions.join(', ')} → {u.current_version}</div></span>
-            <button class="btn soft sm" disabled={!!busy} onclick={() => update(u.name)}>{busy === u.name ? 'Updating…' : 'Update'}</button></div>
-        {/each}
-      </div>
-    {/if}
-  {:else}
-    <div class="sub">Turning one off stops it starting the next time you log in. You can turn it back on.</div>
-    {#if !helpers}{#if !error}<Busy text="Reading login helpers…" />{/if}
-    {:else}
-      <div class="list">
-        {#each helpers as h (h.label)}
-          <div class="row"><span class="grow"><b>{h.label}</b></span>
-            <Toggle label={h.label} checked={h.on} onchange={() => toggle(h)} /></div>
-        {:else}<div class="sub">No login helpers of your own.</div>{/each}
-      </div>
-    {/if}
-  {/if}
+  </div>
 {/if}

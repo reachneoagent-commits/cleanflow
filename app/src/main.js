@@ -1,5 +1,4 @@
 import { mount } from 'svelte';
-import './mockup.css';
 import './app.css';
 import App from './App.svelte';
 import Panel from './Panel.svelte';

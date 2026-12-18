@@ -28,6 +28,5 @@ export function watch(done, failed) {
 // Light or dark: follows the Mac unless the user picked one in Settings.
 export function applyLook(look, systemDark) {
   const night = look === 'night' || (look === 'auto' && systemDark);
-  document.body.classList.remove('night', 'studio');
-  document.body.classList.add(night ? 'night' : 'studio');
+  document.documentElement.dataset.theme = night ? 'dark' : 'light';
 }

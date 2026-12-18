@@ -1,3 +1,5 @@
+// What a scan found that may be removed.
+export const found = (items) => items.filter((i) => i.advice !== 'keep').reduce((n, i) => n + i.size, 0);
 // Sizes use 1000-based units, the way macOS shows them.
 export function bytes(n) {
   if (!Number.isFinite(n)) return '—';

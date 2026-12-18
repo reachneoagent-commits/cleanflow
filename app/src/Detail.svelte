@@ -14,16 +14,16 @@
   </div>
   <div class="duo2">
     {#each v.notes as [name, value, text]}
-      <div class="card nt"><div class="head"><span>{name}</span><b>{value}</b></div><p class="sub">{text}</p></div>
+      <div class="card nt"><div class="nh"><span>{name}</span><b>{value}</b></div><p class="sub">{text}</p></div>
     {/each}
   </div>
   {#if v.list}
     <div class="card tc">
       <h3>{v.list.title}</h3>
       <table>
-        <thead><tr><th>Name</th><th>{v.list.col}</th></tr></thead>
+        <thead><tr><th>Name</th><th>{v.list.col}</th>{#if quit}<th><span class="vh">Action</span></th>{/if}</tr></thead>
         <tbody>{#each v.list.rows as [name, value]}<tr><td>{name}</td><td>{value}</td>
-          {#if quit}<td><button class="btn soft sm" onclick={() => quit(name)}>Quit</button></td>{/if}</tr>{/each}</tbody>
+          {#if quit}<td><button class="btn sm" aria-label={`Quit ${name}`} onclick={() => quit(name)}>Quit</button></td>{/if}</tr>{/each}</tbody>
       </table>
     </div>
   {/if}

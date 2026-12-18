@@ -34,31 +34,34 @@
   }
 </script>
 
-<div class="head"><div><h1>Optimize</h1><div class="sub">Maintenance from the engine. Pick what to run.</div></div></div>
-{#if error}<div class="advice c" role="alert">{error}</div>{/if}
-<div class="split">
-  <div class="card glass cats">
-    {#each tasks as t (t.id)}
-      <div class="cat" class:sel={selected === t.id}>
-        <Check label={t.name} checked={t.on} disabled={running} onchange={(on) => (t.on = on)} />
-        <button class="plain" onclick={() => (selected = t.id)}><b>{t.name}</b><em>{t.state}</em></button>
-      </div>
-    {/each}
-  </div>
-  <div class="card glass detail">
-    {#if current}
-      <h2>{current.name}</h2>
-      <p>{current.what}</p>
-      <p class="sub">Tasks that need your Mac password are skipped.</p>
-      {#if current.result}<pre>{current.result}</pre>{/if}
-    {/if}
+<div class="head"><div><h1>Optimize</h1><div class="lead">Maintenance from the engine. Pick what to run.</div></div></div>
+<div class="content">
+  {#if error}<div class="advice" role="alert">{error}</div>{/if}
+  <div class="split">
+    <div class="card">
+      {#each tasks as t (t.id)}
+        <div class="cat" class:sel={selected === t.id}>
+          <Check label={t.name} checked={t.on} disabled={running} onchange={(on) => (t.on = on)} />
+          <button class="plain" aria-pressed={selected === t.id} onclick={() => (selected = t.id)}><b>{t.name}</b><em>{t.state}</em></button>
+        </div>
+      {/each}
+    </div>
+    <div class="card doc">
+      {#if current}
+        <h2>{current.name}</h2>
+        <p>{current.what}</p>
+        <p class="sub">Tasks that need your Mac password are skipped.</p>
+        {#if current.result}<pre>{current.result}</pre>{/if}
+      {/if}
+    </div>
   </div>
 </div>
-<div class="dock">
-  <div class="tot"><b>{picked.length}</b><span>selected</span></div>
-  <span class="sub">{settings.practice ? 'Practice mode is on: tasks only report what they would do.' : ''}</span>
-  <span class="gap"></span>
-  <button class="btn" disabled={!picked.length || running} onclick={() => (asking = true)}>{running ? 'Running…' : 'Run selected'}</button>
+<div class="foot">
+  <div class="grow">
+    <b>{picked.length} selected</b>
+    <div class="sub">{settings.practice ? 'Practice mode is on: tasks only report what they would do.' : 'Some tasks cannot be undone.'}</div>
+  </div>
+  <button class="btn primary" disabled={!picked.length || running} onclick={() => (asking = true)}>{running ? 'Running…' : 'Run selected'}</button>
 </div>
 {#if asking}
   <Confirm title={`Run ${picked.length} ${picked.length === 1 ? 'task' : 'tasks'}?`}

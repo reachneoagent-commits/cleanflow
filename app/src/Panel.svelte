@@ -26,17 +26,17 @@
 
 <div class="win">
   <main>
-    <div class="head">
+    <div>
       <div>
         <h2 class="mh">Mac health: <span>{data?.health_score ?? '…'}</span></h2>
         <div class="sub">{data ? data.health_score_msg.replace(/[,\s]+$/, '') : 'Reading your Mac…'}</div>
       </div>
     </div>
-    {#if error}<div class="advice c" role="alert">Could not read this Mac: {error}</div>{/if}
+    {#if error}<div class="advice" role="alert">Could not read this Mac: {error}</div>{/if}
     {#if v}
       <Tiles {all} picked={v.k} pick={(k) => (picked = k)} />
       <Detail v={v.list ? { ...v, list: { ...v.list, rows: v.list.rows.slice(0, 4) } } : v} />
     {/if}
-    <button class="btn wide" onclick={() => invoke('open_main')}>Open Cleanflow</button>
+    <button class="btn primary wide" onclick={() => invoke('open_main')}>Open Cleanflow</button>
   </main>
 </div>

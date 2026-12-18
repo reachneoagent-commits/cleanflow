@@ -23,12 +23,13 @@
 </script>
 
 <div class="head">
-  <h1>Status</h1>
-  <div class="sub">{data.hardware.model} · {data.hardware.cpu_model} · Health {data.health_score}</div>
+  <div><h1>Status</h1><div class="lead">{data.hardware.model} · {data.hardware.cpu_model} · Health {data.health_score}</div></div>
 </div>
-<Tiles {all} picked={v.k} pick={(k) => (picked = k)} />
-{#if note}<div class="guard" role="status">{note}</div>{/if}
-<Detail {v} quit={(name) => (asking = name)} />
+<div class="content">
+  <Tiles {all} picked={v.k} pick={(k) => (picked = k)} />
+  {#if note}<div class="guard" role="status">{note}</div>{/if}
+  <Detail {v} quit={(name) => (asking = name)} />
+</div>
 {#if asking}
   <Confirm title={`Quit ${asking}?`} body="It closes the normal way, so it can ask you to save first." yes="Quit app" ok={quit} cancel={() => (asking = '')} />
 {/if}

@@ -5,13 +5,13 @@
 </script>
 
 <AlertDialog.Root bind:open={() => true, (open) => open || cancel()}>
-  <div class="modal on">
+  <div class="modal">
     <AlertDialog.Content class="card">
       <AlertDialog.Title level={2} class="ask">{title}</AlertDialog.Title>
       <AlertDialog.Description class="sub">{body}</AlertDialog.Description>
       <div class="actions">
-        <AlertDialog.Cancel class="btn ghost">{no}</AlertDialog.Cancel>
-        <AlertDialog.Action class="btn" onclick={ok}>{yes}</AlertDialog.Action>
+        <AlertDialog.Cancel class="btn">{no}</AlertDialog.Cancel>
+        <AlertDialog.Action class="btn primary" onclick={ok}>{yes}</AlertDialog.Action>
       </div>
     </AlertDialog.Content>
   </div>

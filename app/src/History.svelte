@@ -16,15 +16,20 @@
   const size = (e) => e.items.reduce((n, i) => n + i.size, 0);
 </script>
 
-<div class="head"><h1>History</h1><div class="seg">
-  <button class="btn soft sm" onclick={back}>Back</button>
-  <button class="btn soft sm" onclick={() => invoke('open_trash')}>Open Trash</button>
-</div></div>
-{#if note}<div class="guard" role="status">{note}</div>{/if}
-<div class="list">
-  {#each entries ?? [] as e (e.id)}
-    <div class="row"><span class="grow"><b>{e.label} · {e.items.length} items · {bytes(size(e))}</b>
-      <div class="sub">{new Date(e.id).toLocaleString()} · {e.items[0].from}</div></span>
-      <button class="btn soft sm" onclick={() => putBack(e.id)}>Put back</button></div>
-  {:else}<div class="sub">Nothing has been moved to the Trash yet.</div>{/each}
+<div class="head">
+  <div><h1>History</h1><div class="lead">What Cleanflow moved to the Trash.</div></div>
+  <div class="actions">
+    <button class="btn" onclick={back}>Back</button>
+    <button class="btn" onclick={() => invoke('open_trash')}>Open Trash</button>
+  </div>
+</div>
+<div class="content">
+  {#if note}<div class="guard" role="status">{note}</div>{/if}
+  <div class="card list">
+    {#each entries ?? [] as e (e.id)}
+      <div class="line"><span class="grow"><b>{e.label} · {e.items.length} {e.items.length === 1 ? 'item' : 'items'} · {bytes(size(e))}</b>
+        <div class="sub">{new Date(e.id).toLocaleString()} · {e.items[0].from}</div></span>
+        <button class="btn sm" onclick={() => putBack(e.id)}>Put back</button></div>
+    {:else}<div class="empty">Nothing has been moved to the Trash yet.</div>{/each}
+  </div>
 </div>
