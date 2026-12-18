@@ -1,3 +1,5 @@
+0.5.0: "Explain" can now use NVIDIA NIM: add your key in Settings and pick a model from NVIDIA's list.
+
 0.4.0: "Explain" asks an AI about any item before you remove it, using your own Claude or OpenAI key or a model on your Mac. Off until you turn it on in Settings. Scans, removals and updates now show what they are doing, how far along they are and for how long.
 
 0.3.0: a new look in light and dark, with a new Overview, a searchable and filterable results list, and matching buttons, switches and tabs throughout.

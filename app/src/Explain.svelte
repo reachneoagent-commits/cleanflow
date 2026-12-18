@@ -4,7 +4,7 @@
   import { invoke } from '@tauri-apps/api/core';
   let { subject, close } = $props();
 
-  const NAMES = { claude: 'Claude (Anthropic)', openai: 'OpenAI', local: 'the model on this Mac' };
+  const NAMES = { claude: 'Claude (Anthropic)', openai: 'OpenAI', nvidia: 'NVIDIA', local: 'the model on this Mac' };
   let ai = $state(null);
   let answer = $state('');
   let asked = $state('');
