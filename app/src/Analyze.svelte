@@ -1,4 +1,5 @@
 <script>
+  import Segmented from './Segmented.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import Ring from './Ring.svelte';
   import Busy from './Busy.svelte';
@@ -55,8 +56,7 @@
   <div class="seg">
     {#if trail.length && !busy}<button class="btn soft sm" onclick={up}>Back</button>{/if}
     {#if data}
-      <button class="btn sm" class:soft={view !== 'rings'} onclick={() => (view = 'rings')}>Rings</button>
-      <button class="btn sm" class:soft={view !== 'blocks'} onclick={() => (view = 'blocks')}>Blocks</button>
+      <Segmented label="Chart" value={view} options={[['rings', 'Rings'], ['blocks', 'Blocks']]} onchange={(v) => (view = v)} />
     {/if}
   </div>
 </div>

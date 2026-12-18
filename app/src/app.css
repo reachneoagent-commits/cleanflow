@@ -29,11 +29,8 @@ body.panel main { padding: 12px; gap: 8px; }
 /* Screens added in 0.2.0 */
 .plain { border: 0; background: none; font: inherit; color: inherit; padding: 0; cursor: pointer; text-align: left; }
 .cat .plain { flex: 1; display: flex; gap: 8px; align-items: center; min-width: 0; }
-.tabs .tab { padding: 5px 14px; border-radius: 99px; font-size: 13px; color: var(--tx); }
-.tabs .tab.on { background: var(--pink); color: var(--on-pink); }
 .btn:disabled { opacity: .45; cursor: default; }
 .link { color: var(--pink); text-decoration: underline; }
-input[type='checkbox'] { accent-color: var(--pink); width: 16px; height: 16px; flex: none; }
 .search { background: var(--soft); border: 1px solid var(--edge); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13px; color: var(--tx); width: 100%; }
 .file span { min-width: 0; overflow-wrap: anywhere; }
 .file .where { opacity: .75; font-size: 11px; }
@@ -50,3 +47,25 @@ section > .list { overflow: auto; min-height: 0; }
 .spin { width: 44px; height: 44px; border-radius: 50%; border: 4px solid var(--edge); border-top-color: var(--pink); animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
+
+/* Controls built on Bits UI (MIT), in our colours. */
+.toggle { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.toggle .state { font-size: 13px; color: var(--mut); min-width: 22px; text-align: right; }
+.switch { width: 44px; height: 24px; padding: 2px; border-radius: 99px; border: 2px solid var(--mut); background: transparent; cursor: pointer; display: inline-flex; align-items: center; flex: none; transition: background .15s, border-color .15s; }
+.switch .thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--mut); transition: transform .15s, background .15s; }
+.switch[data-state='checked'] { background: var(--pink); border-color: var(--pink); }
+.switch[data-state='checked'] .thumb { background: #fff; transform: translateX(20px); }
+.switch:disabled, .tick:disabled { opacity: .45; cursor: default; }
+.choices { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--soft); border: 1px solid var(--edge); flex: none; }
+.choice { border: 0; background: none; font: inherit; font-size: 13px; color: var(--tx); padding: 5px 14px; border-radius: 7px; cursor: pointer; }
+.choice:hover:not([data-state='on']) { background: var(--glass); }
+.choice[data-state='on'] { background: var(--pink); color: var(--on-pink); font-weight: 600; }
+.tick { width: 18px; height: 18px; padding: 0; border-radius: 5px; border: 2px solid var(--mut); background: transparent; cursor: pointer; flex: none; display: grid; place-items: center; }
+.tick svg { width: 14px; height: 14px; fill: none; stroke: var(--on-pink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.tick[data-state='checked'], .tick[data-state='indeterminate'] { background: var(--pink); border-color: var(--pink); }
+.ask { font-size: 19px; font-weight: 600; text-align: center; }
+nav button.mode { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--edge); background: var(--soft); color: var(--tx); font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
+nav button.mode span { flex: 1; }
+nav button.mode i { width: 8px; height: 8px; border-radius: 50%; background: var(--teal); flex: none; }
+nav button.mode.live i { background: var(--amber); }
+@media (prefers-reduced-motion: reduce) { .switch, .switch .thumb { transition: none; } }

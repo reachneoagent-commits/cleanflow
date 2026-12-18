@@ -5,6 +5,8 @@
   import Status from './Status.svelte';
   import Ring from './Ring.svelte';
   import Picker from './Picker.svelte';
+  import Toggle from './Toggle.svelte';
+  import Segmented from './Segmented.svelte';
   import Apps from './Apps.svelte';
   import Optimize from './Optimize.svelte';
   import Analyze from './Analyze.svelte';
@@ -59,7 +61,14 @@
       <svg viewBox="0 0 28.89 31.35" aria-hidden="true"><path d="M28.89,22.17c-.35,2.69-1.68,5.04-3.71,6.74-1.85,1.55-4.14,2.4-6.56,2.44h-7.07s0-3.71,0-3.71c-2.71.03-5.28-.93-7.32-2.67-1.61-1.36-2.81-3.11-3.51-5.11-1.81-5.18-.1-11.13,4.5-14.23,1.87-1.27,4.05-1.95,6.34-1.93V0s6.87,0,6.87,0c2.08-.02,4.07.58,5.79,1.71,2.57,1.7,4.29,4.4,4.69,7.46h-8.31c-.86-1.53-2.02-2.81-3.46-3.79-1.67-1.12-3.62-1.72-5.57-1.68v23.95c1.72,0,3.32-.41,4.78-1.22,1.8-.98,3.24-2.46,4.26-4.26h8.31Z" /></svg>Cleanflow
     </div>
     {#each NAV as n}
-      {#if n.id === 'settings'}<div class="gap"></div>{/if}
+      {#if n.id === 'settings'}
+        <div class="gap"></div>
+        {#if settings.loaded}
+          <button class="mode" class:live={!settings.practice} onclick={() => (screen = 'settings')}>
+            <i aria-hidden="true"></i><span>Practice mode</span><b>{settings.practice ? 'On' : 'Off'}</b>
+          </button>
+        {/if}
+      {/if}
       <button class="item" class:on={screen === n.id} aria-current={screen === n.id ? 'page' : undefined} onclick={() => (screen = n.id)}>
         {@html n.svg}<span>{n.label}</span>
       </button>
@@ -89,8 +98,7 @@
       {:else if screen === 'settings'}
         <div class="head"><h1>Settings</h1></div>
         <div class="row"><span class="grow"><b>Practice mode</b><div class="sub">Shows what would happen and changes nothing. Turn it off to really clean.</div></span>
-          <button class="btn sm" class:soft={!settings.practice} aria-pressed={settings.practice} disabled={!settings.loaded}
-            onclick={() => saveSettings({ practice: !settings.practice })}>{settings.practice ? 'On' : 'Off'}</button>
+          <Toggle label="Practice mode" checked={settings.practice} disabled={!settings.loaded} onchange={(on) => saveSettings({ practice: on })} />
         </div>
         <div class="row"><span class="grow"><b>Never clean these</b><div class="sub">Always kept: Ai Projects, ReachNeoVault, AI chat history, models, keys, Mail, Messages and cloud folders.</div>
           {#each settings.never as path, i}
@@ -102,14 +110,10 @@
           <button class="btn soft sm" onclick={() => (screen = 'history')}>Open</button>
         </div>
         <div class="row"><span class="grow"><b>Look</b><div class="sub">Auto follows your Mac's light or dark setting.</div></span>
-          <div class="seg">
-            {#each [['auto', 'Auto'], ['studio', 'Light'], ['night', 'Dark']] as [value, name]}
-              <button class="btn sm" class:soft={look !== value} aria-pressed={look === value} onclick={() => (look = value)}>{name}</button>
-            {/each}
-          </div>
+          <Segmented label="Look" value={look} options={[['auto', 'Auto'], ['studio', 'Light'], ['night', 'Dark']]} onchange={(v) => (look = v)} />
         </div>
         <div class="row"><span class="grow"><b>Open at login</b><div class="sub">Keeps the menu bar icon there after a restart.</div></span>
-          <button class="btn sm" class:soft={!atLogin} aria-pressed={atLogin} onclick={toggleLogin}>{atLogin ? 'On' : 'Off'}</button>
+          <Toggle label="Open at login" checked={atLogin} onchange={toggleLogin} />
         </div>
         <div class="row"><span class="grow"><b>About</b><div class="sub">Built on the open-source Mole command-line tool (GPL-3.0).</div></span></div>
       {:else if !data}

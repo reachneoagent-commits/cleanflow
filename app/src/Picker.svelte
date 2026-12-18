@@ -5,6 +5,7 @@
   import { bytes } from './format.js';
   import Confirm from './Confirm.svelte';
   import Busy from './Busy.svelte';
+  import Check from './Check.svelte';
 
   let {
     id, title, intro, scanning = 'Scanning…', start = 'Start scan', verb = 'Move to Trash',
@@ -93,8 +94,8 @@
         {#each groups as g}
           {@const mine = items.filter((i) => i.group === g)}
           <div class="cat" class:sel={s.cat === g}>
-            <input type="checkbox" aria-label={`Select all in ${g}`} checked={mine.some((i) => i.checked)}
-              onchange={(e) => tickGroup(g, e.currentTarget.checked)} />
+            <Check label={`Select all in ${g}`} checked={mine.filter((i) => !locked(i)).length > 0 && mine.filter((i) => !locked(i)).every((i) => i.checked)}
+              some={mine.some((i) => i.checked)} onchange={(on) => tickGroup(g, on)} />
             <button class="plain" onclick={() => (s.cat = g)}><b>{g}</b><em>{bytes(mine.reduce((n, i) => n + i.size, 0))}</em></button>
           </div>
         {/each}
@@ -103,7 +104,7 @@
     <div class="card glass detail">
       {#each groups.length > 1 ? shown : items as item (item.path)}
         <div class="file">
-          <input type="checkbox" aria-label={item.name} disabled={locked(item)} bind:checked={item.checked} />
+          <Check label={item.name} disabled={locked(item)} checked={item.checked} onchange={(on) => (item.checked = on)} />
           <i class="tag {WORD[item.advice][0]}">{WORD[item.advice][1]}</i>
           <span>{item.name}<small>{item.why}</small><small class="where">{item.path}</small></span>
           <b>{item.size ? bytes(item.size) : '—'}</b>

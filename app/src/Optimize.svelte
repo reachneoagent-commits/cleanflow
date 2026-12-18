@@ -1,6 +1,7 @@
 <script>
   import { invoke } from '@tauri-apps/api/core';
   import Confirm from './Confirm.svelte';
+  import Check from './Check.svelte';
   import { settings } from './store.svelte.js';
 
   let tasks = $state([]);
@@ -39,7 +40,7 @@
   <div class="card glass cats">
     {#each tasks as t (t.id)}
       <div class="cat" class:sel={selected === t.id}>
-        <input type="checkbox" aria-label={t.name} bind:checked={t.on} disabled={running} />
+        <Check label={t.name} checked={t.on} disabled={running} onchange={(on) => (t.on = on)} />
         <button class="plain" onclick={() => (selected = t.id)}><b>{t.name}</b><em>{t.state}</em></button>
       </div>
     {/each}
@@ -60,7 +61,7 @@
   <button class="btn" disabled={!picked.length || running} onclick={() => (asking = true)}>{running ? 'Running…' : 'Run selected'}</button>
 </div>
 {#if asking}
-  <Confirm title={`Run ${picked.length} tasks?`}
+  <Confirm title={`Run ${picked.length} ${picked.length === 1 ? 'task' : 'tasks'}?`}
     body={settings.practice ? 'Practice mode is on, so nothing will change.' : 'Some tasks delete old state or settings files for good. These do not go to the Trash.'}
     yes="Run" ok={go} cancel={() => (asking = false)} />
 {/if}

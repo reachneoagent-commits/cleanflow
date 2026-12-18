@@ -1,14 +1,18 @@
 <script>
+  // Asks before anything happens. Focus starts on Cancel, and Escape cancels.
+  import { AlertDialog } from 'bits-ui';
   let { title, body, yes, no = 'Cancel', ok, cancel } = $props();
 </script>
 
-<div class="modal on" role="dialog" aria-modal="true" aria-label={title}>
-  <div class="card">
-    <h2>{title}</h2>
-    <div class="sub">{body}</div>
-    <div class="actions">
-      <button class="btn ghost" onclick={cancel}>{no}</button>
-      <button class="btn" onclick={ok}>{yes}</button>
-    </div>
+<AlertDialog.Root bind:open={() => true, (open) => open || cancel()}>
+  <div class="modal on">
+    <AlertDialog.Content class="card">
+      <AlertDialog.Title level={2} class="ask">{title}</AlertDialog.Title>
+      <AlertDialog.Description class="sub">{body}</AlertDialog.Description>
+      <div class="actions">
+        <AlertDialog.Cancel class="btn ghost">{no}</AlertDialog.Cancel>
+        <AlertDialog.Action class="btn" onclick={ok}>{yes}</AlertDialog.Action>
+      </div>
+    </AlertDialog.Content>
   </div>
-</div>
+</AlertDialog.Root>

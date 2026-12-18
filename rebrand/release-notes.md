@@ -1,3 +1,5 @@
+0.2.2: on/off switches, clearer tick boxes and choice buttons, and a Practice mode indicator in the sidebar.
+
 0.2.1: Cleanflow now refuses to remove project work that is not committed and pushed, and says correctly how to undo Slim apps.
 
 Every menu item now works: Clean, Apps, Optimize, Analyze, Project junk, Installers, Slim apps, Dev & AI, Status, Settings and History.

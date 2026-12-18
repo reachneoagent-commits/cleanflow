@@ -2,6 +2,8 @@
   import { invoke } from '@tauri-apps/api/core';
   import Picker from './Picker.svelte';
   import Busy from './Busy.svelte';
+  import Toggle from './Toggle.svelte';
+  import Segmented from './Segmented.svelte';
   import { scanOf, runScan } from './store.svelte.js';
 
   let tab = $state('uninstall');
@@ -67,11 +69,7 @@
 {:else}
   <div class="head">
     <h1>Apps</h1>
-    <div class="tabs">
-      {#each [['uninstall', 'Uninstall'], ['updates', 'Updates'], ['startup', 'Startup']] as [k, name]}
-        <button class="plain tab" class:on={tab === k} onclick={() => open(k)}>{name}</button>
-      {/each}
-    </div>
+    <Segmented label="Apps view" value={tab} options={[['uninstall', 'Uninstall'], ['updates', 'Updates'], ['startup', 'Startup']]} onchange={open} />
   </div>
   {#if error}<div class="advice c" role="alert">{error}</div>{/if}
   {#if tab === 'uninstall'}
@@ -103,7 +101,7 @@
       <div class="list">
         {#each helpers as h (h.label)}
           <div class="row"><span class="grow"><b>{h.label}</b></span>
-            <button class="btn sm" class:soft={!h.on} aria-pressed={h.on} onclick={() => toggle(h)}>{h.on ? 'On' : 'Off'}</button></div>
+            <Toggle label={h.label} checked={h.on} onchange={() => toggle(h)} /></div>
         {:else}<div class="sub">No login helpers of your own.</div>{/each}
       </div>
     {/if}
