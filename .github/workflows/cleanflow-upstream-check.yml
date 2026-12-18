@@ -1,0 +1,49 @@
+name: Cleanflow upstream check
+
+# Weekly: is there a Mole release newer than rebrand/upstream.json? If so, trial-merge it here and
+# open an issue with the result. Nothing is merged or released; a person does that (docs/CLEANFLOW.md).
+on:
+  schedule:
+    - cron: "0 15 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compare, trial-merge and report
+        run: |
+          set -euo pipefail
+          OURS="$(python3 -c 'import json;print(json.load(open("rebrand/upstream.json"))["tag"])')"
+          THEIRS="$(gh api repos/tw93/Mole/releases/latest --jq .tag_name)"
+          [ "$OURS" = "$THEIRS" ] && { echo "Up to date ($OURS)"; exit 0; }
+          git config user.email ci@example.invalid
+          git config user.name ci
+          git fetch --quiet https://github.com/tw93/Mole.git "refs/tags/$THEIRS"
+          {
+            echo "Mole released **$THEIRS**; Cleanflow is built on **$OURS**."
+            echo "Notes: https://github.com/tw93/Mole/releases/tag/$THEIRS"
+            echo
+            if git merge --no-commit --no-ff FETCH_HEAD >/dev/null 2>&1; then
+              echo "Merges cleanly."
+            else
+              echo "Conflicts in:"
+              git diff --name-only --diff-filter=U | sed 's/^/- /'
+            fi
+            echo
+            echo "Follow docs/CLEANFLOW.md. Check that the status output still has the fields app/src/panels.js reads."
+          } > report.md
+          gh label create upstream-update --color ED6082 2>/dev/null || true
+          EXISTING="$(gh issue list --label upstream-update --state open --json number --jq '.[0].number')"
+          if [ -n "$EXISTING" ]; then gh issue comment "$EXISTING" --body-file report.md
+          else gh issue create --title "Mole $THEIRS to merge" --label upstream-update --body-file report.md; fi

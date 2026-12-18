@@ -1,0 +1,2 @@
+geom.ttf: Copyright 2022 The Geom Project Authors (https://github.com/ThanosPoulakidas/Geom).
+Licensed under the SIL Open Font License 1.1, https://openfontlicense.org

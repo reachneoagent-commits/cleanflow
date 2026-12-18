@@ -1,0 +1,27 @@
+/* The mockup drew a window on a page; here the real window is the frame. */
+body { padding: 0; overflow: hidden; }
+body .win { width: 100vw; height: 100vh; margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+nav { padding-top: 40px; }
+.drag { position: absolute; top: 0; left: 0; right: 0; height: 30px; z-index: 4; }
+nav button.item { border: 0; background: none; font: inherit; font-size: 14px; color: var(--mut); text-align: left; display: flex; gap: 10px; align-items: center; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+nav button.item.on { background: var(--soft); color: var(--tx); box-shadow: inset 3px 0 var(--pink); font-weight: 600; }
+nav button.item:hover:not(.on) { background: var(--glass); }
+nav button.item.on :global(.i) { color: var(--pink); }
+section.on { min-height: 0; }
+#status { height: auto; min-height: 100%; }
+.seg { display: flex; gap: 4px; }
+
+/* Menu bar panel: the window itself is the card. */
+body.panel { background: transparent; }
+body.panel .win { display: block; border-radius: 14px; overflow: hidden; }
+body.panel main { height: 100vh; margin: 0; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+body.panel main > * { flex: none; }
+body.panel .tls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+body.panel .dt { display: flex; flex-direction: column; gap: 8px; }
+body.panel .lr { width: 120px; height: 120px; }
+body.panel .lr b { font-size: 19px; }
+body.panel .tc td, body.panel .tc th { padding: 3px 4px !important; }
+body.panel .tc { padding: 10px 12px; }
+body.panel .top { padding: 12px; gap: 12px; }
+body.panel .tl { padding-top: 7px; padding-bottom: 7px; }
+body.panel main { padding: 12px; gap: 8px; }

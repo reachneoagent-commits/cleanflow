@@ -1,0 +1,48 @@
+name: Cleanflow release
+
+# Run from the Actions tab. Builds the universal Mac DMG and publishes v<version>
+# (version from app/src-tauri/tauri.conf.json). The app is ad-hoc signed.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cleanflow-release
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 rebrand/apply.py --check
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Build
+        run: |
+          app/scripts/build-engine.sh
+          cd app
+          npm ci
+          cargo test --manifest-path src-tauri/Cargo.toml
+          npx tauri build --target universal-apple-darwin --bundles dmg
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 -c 'import json;print(json.load(open("app/src-tauri/tauri.conf.json"))["version"])')"
+          cd app/src-tauri/target/universal-apple-darwin/release/bundle/dmg
+          shasum -a 256 *.dmg > SHA256SUMS.txt
+          gh release create "v$VERSION" *.dmg SHA256SUMS.txt --target "$GITHUB_SHA" --title "Cleanflow $VERSION" --notes "Early version: shows your Mac's status. It only reads; nothing is cleaned or removed." --latest
