@@ -39,7 +39,7 @@
   </Dialog.Root>
 {/if}
 
-<div class="toasts" role="status" aria-live="polite">
+<div class="toasts" class:on={results.notes.length} role="status" aria-live="polite">
   {#each results.notes as n (n.id)}
     <div class="card toast">
       <div class="grow"><b>{n.title}</b><div class="sub">{n.detail}{n.failed.length ? ` ${n.failed.length} could not be removed.` : ''}</div></div>

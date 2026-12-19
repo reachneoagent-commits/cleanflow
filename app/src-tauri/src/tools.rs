@@ -1,5 +1,6 @@
 //! Every screen's commands. Scans only look; `remove` and `put_back` are the file changes.
 
+use objc2_app_kit::NSRunningApplication;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -406,7 +407,7 @@ fn scan_leftovers(app: &AppHandle, home: &Path, bundle: &str, name: &str, at: &s
             group: "Leftover files".into(),
             size: size_of(Path::new(&path)),
             advice: if shared { "check" } else { "safe" },
-            why: short(&path, home),
+            why: if shared { "Shared folder. Another app may use it." } else { "Left behind by the app." }.into(),
             checked: !shared,
             path,
         })
@@ -485,11 +486,53 @@ fn history_of(app: &AppHandle) -> Out<Vec<Entry>> {
     }
 }
 
-fn running_from(app_path: &str) -> Out<bool> {
+/// The processes running from inside an app: the app, its helpers and its extensions.
+fn running_from(app_path: &str) -> Out<Vec<(i32, String)>> {
     let mut c = command("/bin/ps");
-    c.args(["-Axo", "comm="]);
+    c.args(["-Axo", "pid=,comm="]);
     let inside = format!("{app_path}/");
-    Ok(output(c)?.lines().any(|l| l.trim().starts_with(&inside)))
+    Ok(output(c)?.lines().filter_map(|l| {
+        let (pid, comm) = l.trim().split_once(' ')?;
+        let comm = comm.trim();
+        comm.starts_with(&inside).then(|| (pid.parse().ok(), comm.to_string()))
+    }).filter_map(|(pid, comm)| Some((pid?, comm))).collect())
+}
+
+/// Widgets and services are started by macOS, so the person cannot quit them.
+fn background(comm: &str) -> bool {
+    comm.contains(".appex/") || comm.contains(".xpc/")
+}
+
+fn stop(pid: i32) {
+    let mut c = command("/bin/kill");
+    c.arg(pid.to_string());
+    let _ = output(c);
+}
+
+/// Quits an app the normal way, so it can offer to save. False if it is still open afterwards.
+fn quit(bundle: &str) -> Out<bool> {
+    let mut asked = HashSet::new();
+    for tick in 0..40 {
+        let open: Vec<_> = running_from(bundle)?.into_iter().filter(|(_, c)| !background(c)).collect();
+        if open.is_empty() {
+            for (pid, _) in running_from(bundle)? {
+                stop(pid);
+            }
+            return Ok(true);
+        }
+        for (pid, _) in open {
+            match NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
+                Some(running) if asked.insert(pid) => {
+                    running.terminate();
+                }
+                // A plain helper program has no way to be asked, so it is stopped once the app has had time.
+                None if tick >= 8 => stop(pid),
+                _ => {}
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    Ok(false)
 }
 
 #[tauri::command]
@@ -508,13 +551,20 @@ pub async fn remove(app: AppHandle, kind: String, paths: Vec<String>, label: Str
         };
         if kind == "leftovers" {
             let mut open = Vec::new();
+            // Only an app that is really about to move is quit.
             for bundle in paths.iter().filter(|p| p.ends_with(".app")) {
-                if running_from(bundle)? {
-                    open.push(file_name(bundle).trim_end_matches(".app").to_string());
+                let at = Path::new(bundle);
+                if !allowed.contains(at) || safety::check(at, &home, &never).is_err() {
+                    continue;
+                }
+                let name = file_name(bundle).trim_end_matches(".app").to_string();
+                tell(&app, &kind, "Quitting open apps", 0, paths.len(), &name);
+                if !quit(bundle)? {
+                    open.push(name);
                 }
             }
             if !open.is_empty() {
-                return Err(format!("Quit {} first, then try again. Nothing was removed.", open.join(", ")));
+                return Err(format!("{} did not quit. It may be waiting for you to save. Quit it, then try again. Nothing was removed.", open.join(", ")));
             }
         }
         let mut done = Removed { count: 0, bytes: 0, failed: Vec::new() };

@@ -76,6 +76,7 @@
     {/each}
   </nav>
   <main>
+    <Results home={() => (screen = 'home')} />
     <section class="screen">
       {#if error}<div class="content" style="flex:none"><div class="advice" role="alert">Could not read this Mac: {error}</div></div>{/if}
       {#if screen === 'clean'}
@@ -146,4 +147,3 @@
     </section>
   </main>
 </div>
-<Results home={() => (screen = 'home')} />

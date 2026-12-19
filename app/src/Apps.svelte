@@ -73,7 +73,7 @@
   {#key chosen}
     <Picker id="leftovers" title={chosen.length === 1 ? `Uninstall ${chosen[0].name}` : `Uninstall ${chosen.length} apps`} intro="Each app and what it left on your Mac." verb="Uninstall"
       scanning="Looking for leftover files…" args={{ kind: 'leftovers', targets: targets(chosen) }}
-      warn="They go to the Trash. You can put them back from History until you empty it."
+      warn="Any of these apps that are open are quit first. Everything goes to the Trash, and you can put it back from History until you empty it."
       onDone={() => (marked = [])} back={() => { chosen = null; load('uninstall'); }} />
   {/key}
 {:else}
