@@ -7,9 +7,18 @@
   let tab = $state('storage');
   let machine = $state(null);
   let error = $state('');
+  let stopped = $state(false);
+  function look() {
+    stopped = false;
+    invoke('machine').then((m) => (machine = m)).catch((e) => { if (String(e) !== 'cancelled') error = String(e); });
+  }
+  function cancel() {
+    stopped = true;
+    invoke('cancel', { task: 'machine' });
+  }
   function open(k) {
     tab = k;
-    if (k !== 'storage' && !machine) invoke('machine').then((m) => (machine = m)).catch((e) => (error = String(e)));
+    if (k !== 'storage' && !machine) look();
   }
   const show = (path) => invoke('reveal', { path }).catch((e) => (error = String(e)));
 </script>
@@ -27,8 +36,10 @@
   </div>
   <div class="content">
     {#if error}<div class="advice" role="alert">{error}</div>{/if}
-    {#if !machine}
-      <Busy text="Looking around…" sub="Looking only." />
+    {#if !machine && stopped}
+      <div class="center"><h2>Cancelled</h2><button class="btn primary" onclick={look}>Try again</button></div>
+    {:else if !machine}
+      <Busy text="Looking around…" sub="Looking only." {cancel} />
     {:else}
       <div class="card list">
         {#if tab === 'running'}

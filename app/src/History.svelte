@@ -7,6 +7,7 @@
   let { back } = $props();
   let entries = $state(null);
   let note = $state('');
+  let failed = $state('');
   const load = () => invoke('history').then((h) => (entries = h)).catch((e) => (note = String(e)));
   load();
   let working = $state(false);
@@ -30,11 +31,12 @@
   <div><h1>History</h1><div class="lead">What Cleanflow moved to the Trash.</div></div>
   <div class="actions">
     <button class="btn" onclick={back}>Back</button>
-    <button class="btn" onclick={() => invoke('open_trash')}>Open Trash</button>
+    <button class="btn" onclick={() => invoke('open_trash').catch((e) => (failed = String(e)))}>Open Trash</button>
   </div>
 </div>
 <div class="content">
   {#if working}<div style="display:flex;min-height:200px"><Busy task="history" text="Putting items back…" sub="Please leave Cleanflow open." /></div>{/if}
+  {#if failed}<div class="advice" role="alert">{failed}</div>{/if}
   {#if note}<div class="guard" role="status">{note}</div>{/if}
   <div class="card list">
     {#each entries ?? [] as e (e.id)}

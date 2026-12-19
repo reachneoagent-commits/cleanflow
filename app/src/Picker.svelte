@@ -1,7 +1,7 @@
 <script>
   // Scan, tick, confirm, move to the Trash. Used by Clean, Project junk, Installers, Dev & AI, Slim and Uninstall.
   import { invoke } from '@tauri-apps/api/core';
-  import { scanOf, runScan } from './store.svelte.js';
+  import { scanOf, runScan, cancelScan } from './store.svelte.js';
   import { finished } from './results.svelte.js';
   import { bytes, found as removable } from './format.js';
   import { begin } from './progress.svelte.js';
@@ -40,6 +40,9 @@
   const WORD = { safe: ['s', 'Safe'], check: ['c', 'Check'], keep: ['k', 'Kept'] };
 
   const scan = () => runScan(id, command, args);
+  // Cancelling a first scan leaves nothing to show, so go back where it started.
+  const cancel = () => { cancelScan(id); if (!s.items) back?.(); };
+  const leave = () => { if (s.busy) cancelScan(id); back(); };
   const tick = (list, on) => { for (const i of list) if (!locked(i)) i.checked = on; };
 
   async function go() {
@@ -52,7 +55,11 @@
     try {
       let failed = [];
       let gone = new Set(paths);
-      if (run) finished({ title: 'Slimming finished', detail: await run(paths), trash: true });
+      if (run) {
+        const detail = await run(paths);
+        // Anything after the count is a list of apps that could not be slimmed.
+        finished({ title: 'Slimming finished', detail, trash: true, bad: !/^Slimmed \d+\. $/.test(detail) });
+      }
       else {
         const r = await invoke('remove', { kind: id, paths, label: title });
         failed = r.failed;
@@ -81,7 +88,7 @@
   </div>
   <div class="actions">
     {@render tabs?.()}
-    {#if back}<button class="btn" onclick={back}>Back</button>{/if}
+    {#if back}<button class="btn" onclick={leave}>Back</button>{/if}
     {#if s.items && !s.busy}<button class="btn" onclick={scan}>Rescan</button>{/if}
   </div>
 </div>
@@ -99,10 +106,10 @@
 <div class="content">
   {#if s.error}<div class="advice" role="alert">{s.error}</div>{/if}
   {#if s.note}<div class="guard" role="status">{s.note}</div>{/if}
-  {#each s.failed.slice(0, 4) as f}<div class="advice">{f.path}: {f.reason}</div>{/each}
+  {#each s.failed.slice(0, 4) as f}<div class="advice bad">{f.path}: {f.reason}</div>{/each}
 
   {#if s.busy}
-    <Busy task={id} text={scanning} />
+    <Busy task={id} text={scanning} {cancel} />
   {:else if working}
     <Busy task={id} text="Working…" sub="Please leave Cleanflow open." />
   {:else if !s.items}

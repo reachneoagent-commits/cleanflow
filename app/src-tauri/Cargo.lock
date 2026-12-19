@@ -427,7 +427,7 @@ dependencies = [
 
 [[package]]
 name = "cleanflow"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "anthropic",
  "objc2-app-kit",

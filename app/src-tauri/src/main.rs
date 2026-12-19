@@ -2,6 +2,7 @@
 //! Window, menu bar and status reading. The screens' commands are in `tools`.
 
 mod ai;
+mod jobs;
 mod meter;
 mod safety;
 mod tools;
@@ -158,7 +159,7 @@ fn main() {
             tools::settings_get, tools::settings_set, tools::scan, tools::remove, tools::history, tools::put_back,
             tools::reveal, tools::open_trash, tools::apps, tools::updates, tools::update_app, tools::startup,
             tools::set_startup, tools::optimize_list, tools::optimize_run, tools::slim_scan, tools::slim_run,
-            tools::analyze, tools::machine, tools::quit_app,
+            tools::analyze, tools::machine, tools::quit_app, jobs::cancel,
             ai::ai_get, ai::ai_set, ai::ai_key, ai::ai_models, ai::ai_explain
         ])
         .manage(tools::Seen::default())

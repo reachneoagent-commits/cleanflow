@@ -23,7 +23,13 @@ export async function runScan(key, command, args) {
     s.items = items.map((i) => ({ ...i }));
     s.cat = items[0]?.group ?? '';
   } catch (e) {
+    // Cancelling already reset the screen.
+    if (String(e) === 'cancelled') return;
     s.error = String(e);
   }
   s.busy = false;
+}
+export function cancelScan(key) {
+  scanOf(key).busy = false;
+  invoke('cancel', { task: key });
 }

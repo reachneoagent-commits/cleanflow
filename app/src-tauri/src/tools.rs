@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::safety;
+use crate::{jobs, safety};
 
 type Out<T> = Result<T, String>;
 
@@ -104,7 +104,7 @@ fn command(program: &str) -> Command {
 }
 
 fn output(mut c: Command) -> Out<String> {
-    let out = c.output().map_err(|e| e.to_string())?;
+    let out = jobs::output(&mut c)?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
@@ -144,7 +144,7 @@ fn plain(line: &str) -> String {
 
 /// Like `output`, but hands each line over as it arrives.
 fn stream(mut c: Command, mut line: impl FnMut(&str)) -> Out<String> {
-    let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let (mut child, _running) = jobs::spawn(c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()))?;
     // Read errors on their own thread, so a chatty task can never stall.
     let mut stderr = child.stderr.take().ok_or("no error stream")?;
     let errors = std::thread::spawn(move || {
@@ -192,6 +192,12 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Out<T> + Send + 'sta
     tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
 }
 
+/// A look the person can cancel by its task name.
+async fn looking<T: Send + 'static>(task: &str, work: impl FnOnce() -> Out<T> + Send + 'static) -> Out<T> {
+    let job = jobs::start(task);
+    blocking(move || jobs::run(job, work)).await
+}
+
 fn file_name(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_string()
 }
@@ -206,6 +212,9 @@ fn short(path: &str, home: &Path) -> String {
 /// Size on disk of a file or folder, without following links.
 fn size_of(path: &Path) -> u64 {
     use std::os::unix::fs::MetadataExt;
+    if jobs::stopped() {
+        return 0;
+    }
     let Ok(meta) = path.symlink_metadata() else { return 0 };
     let mut total = meta.blocks() * 512;
     if meta.is_dir() {
@@ -260,6 +269,9 @@ fn finish(app: &AppHandle, seen: &Seen, kind: &str, home: &Path, never: &[PathBu
     let total = items.len();
     let mut told = Instant::now();
     for (n, item) in items.iter_mut().enumerate() {
+        if jobs::stopped() {
+            return Vec::new();
+        }
         if n == 0 || told.elapsed() > Duration::from_millis(150) {
             tell(app, kind, "Checking what is safe to remove", n, total, &short(&item.path, home));
             told = Instant::now();
@@ -272,7 +284,9 @@ fn finish(app: &AppHandle, seen: &Seen, kind: &str, home: &Path, never: &[PathBu
     }
     items.sort_by(|a, b| b.size.cmp(&a.size));
     let allowed = items.iter().filter(|i| i.advice != "keep").map(|i| PathBuf::from(&i.path)).collect();
-    seen.0.lock().unwrap().insert(kind.to_string(), (Instant::now(), allowed));
+    if !jobs::stopped() {
+        seen.0.lock().unwrap().insert(kind.to_string(), (Instant::now(), allowed));
+    }
     items
 }
 
@@ -424,7 +438,8 @@ pub struct Target {
 
 #[tauri::command]
 pub async fn scan(app: AppHandle, kind: String, targets: Option<Vec<Target>>) -> Out<Vec<Item>> {
-    blocking(move || {
+    let task = kind.clone();
+    looking(&task, move || {
         let home = home()?;
         let never = never_of(&settings_of(&app)?, &home);
         let items = match (kind.as_str(), &targets) {
@@ -648,14 +663,15 @@ pub fn reveal(path: String) -> Out<()> {
 
 #[tauri::command]
 pub fn open_trash() -> Out<()> {
-    let mut c = command("/usr/bin/open");
-    c.arg(home()?.join(".Trash"));
-    output(c).map(drop)
+    // Opening ~/.Trash by its path shows the home folder, so Finder is asked for its Trash.
+    let mut c = command("/usr/bin/osascript");
+    c.args(["-e", "tell application \"Finder\" to open trash", "-e", "tell application \"Finder\" to activate"]);
+    output(c).map(drop).map_err(|_| "Cleanflow could not open the Trash. Allow it under System Settings, Privacy & Security, Automation, or open it from the Dock.".into())
 }
 
 #[tauri::command]
 pub async fn apps(app: AppHandle) -> Out<String> {
-    blocking(move || {
+    looking("apps", move || {
         let mut c = command("/bin/bash");
         let root = engine(&app)?;
         let script = [root.join("bin/uninstall.sh"), root.join("../../bin/uninstall.sh")];
@@ -667,7 +683,7 @@ pub async fn apps(app: AppHandle) -> Out<String> {
 
 #[tauri::command]
 pub async fn updates() -> Out<String> {
-    blocking(|| {
+    looking("updates", || {
         let mut c = command("/usr/bin/env");
         c.args(["brew", "outdated", "--cask", "--json=v2"]);
         output(c).map_err(|_| "Updates need Homebrew, and it did not answer.".into())
@@ -760,7 +776,7 @@ pub async fn optimize_run(app: AppHandle, action: String) -> Out<String> {
 
 #[tauri::command]
 pub async fn slim_scan(app: AppHandle) -> Out<Vec<Item>> {
-    blocking(move || {
+    looking("slim", move || {
         let text = adapter(&app, &["slim-scan"])?;
         let items: Vec<Item> = rows(&text).filter(|r| r.len() >= 2).map(|r| Item {
             name: file_name(r[0]).trim_end_matches(".app").into(),
@@ -771,6 +787,9 @@ pub async fn slim_scan(app: AppHandle) -> Out<Vec<Item>> {
             checked: false,
             path: r[0].into(),
         }).collect();
+        if jobs::stopped() {
+            return Ok(Vec::new());
+        }
         let set = items.iter().map(|i| PathBuf::from(&i.path)).collect();
         app.state::<Seen>().0.lock().unwrap().insert("slim".into(), (Instant::now(), set));
         Ok(items)
@@ -809,7 +828,7 @@ pub async fn slim_run(app: AppHandle, paths: Vec<String>) -> Out<String> {
 
 #[tauri::command]
 pub async fn analyze(app: AppHandle, path: Option<String>) -> Out<String> {
-    blocking(move || {
+    looking("analyze", move || {
         let home = home()?;
         let at = path.map(PathBuf::from).unwrap_or_else(|| home.clone());
         if !at.is_absolute() || !at.is_dir() {
@@ -823,6 +842,9 @@ pub async fn analyze(app: AppHandle, path: Option<String>) -> Out<String> {
         let listed: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         let set = listed["entries"].as_array().into_iter().flatten()
             .filter_map(|e| e["path"].as_str().map(PathBuf::from)).collect();
+        if jobs::stopped() {
+            return Ok(text);
+        }
         app.state::<Seen>().0.lock().unwrap().insert("analyze".into(), (Instant::now(), set));
         Ok(text)
     }).await
@@ -836,7 +858,7 @@ pub struct Machine {
 }
 
 fn find_repos(dir: &Path, depth: u8, found: &mut Vec<PathBuf>) {
-    if found.len() >= 40 {
+    if found.len() >= 40 || jobs::stopped() {
         return;
     }
     if dir.join(".git").is_dir() {
@@ -857,7 +879,7 @@ fn find_repos(dir: &Path, depth: u8, found: &mut Vec<PathBuf>) {
 /// What is installed, listening and checked out. Looks only.
 #[tauri::command]
 pub async fn machine() -> Out<Machine> {
-    blocking(|| {
+    looking("machine", || {
         let home = home()?;
         let mut c = command("/usr/sbin/lsof");
         c.args(["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcn"]);

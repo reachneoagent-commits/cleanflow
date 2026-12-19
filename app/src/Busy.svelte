@@ -1,7 +1,8 @@
 <script>
   // Every wait: what is happening, how far along when that is known, and for how long.
   import { progress } from './progress.svelte.js';
-  let { text, sub = 'Looking only. Nothing is removed.', task = '' } = $props();
+  // `cancel` is only given for looks, never while something is being changed.
+  let { text, sub = 'Looking only. Nothing is removed.', task = '', cancel = null } = $props();
 
   const mounted = Date.now();
   let now = $state(Date.now());
@@ -28,5 +29,6 @@
     <div class="sub trunc" title={p?.detail ?? ''}>{p?.detail || ' '}</div>
     {#if quiet}<div class="sub">Still working. Large folders can take a few minutes. If macOS is asking for permission, answer it to continue.</div>{/if}
     <div class="sub">{sub}</div>
+    {#if cancel}<button class="btn" style="align-self:center" onclick={cancel}>Cancel</button>{/if}
   </div>
 </div>

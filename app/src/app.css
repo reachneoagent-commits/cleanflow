@@ -3,9 +3,9 @@
    Contrast: 4.5:1 for text, 3:1 for control edges. */
 @font-face{font-family:Geom;src:url(./fonts/geom.ttf);font-weight:300 900}
 
-:root{color-scheme:light;--pink:#ED6082;--grad:linear-gradient(135deg,#C02C56,#8B35A8 55%,#4A4FC4);--edge:#848D9F;--brand-ink:#B02A52;--tx:#161D2A;--mut:#485164;--solid:#fff;--glass:#ffffffb8;--glass-nav:#ffffff8c;--shine:#ffffffd9;--line:#1a1f4a17;--hover:#ffffffc7;--tint:#c02c561a;--shadow:0 8px 24px #46286e17;--ok:#0F6E56;--ok-bg:#E6F4EF;--warn:#8A5300;--warn-bg:#FFF3DC;--keep-bg:#EEF0F3;--off:#C9CFD8;
+:root{color-scheme:light;--pink:#ED6082;--grad:linear-gradient(135deg,#C02C56,#8B35A8 55%,#4A4FC4);--edge:#848D9F;--brand-ink:#B02A52;--tx:#161D2A;--mut:#485164;--solid:#fff;--glass:#ffffffb8;--glass-nav:#ffffff8c;--shine:#ffffffd9;--line:#1a1f4a17;--hover:#ffffffc7;--tint:#c02c561a;--shadow:0 8px 24px #46286e17;--ok:#0F6E56;--ok-bg:#E6F4EF;--bad:#A8232B;--bad-bg:#FDECEE;--warn:#8A5300;--warn-bg:#FFF3DC;--keep-bg:#EEF0F3;--off:#C9CFD8;
 --wash:radial-gradient(720px 520px at 12% -5%,#FFC9DA,#FFC9DA00 70%),radial-gradient(760px 560px at 102% 8%,#D9CCFF,#D9CCFF00 70%),radial-gradient(760px 520px at 72% 108%,#C4E6FF,#C4E6FF00 70%),radial-gradient(520px 420px at 20% 105%,#FFE4C7,#FFE4C700 70%),#F7F5FB}
-[data-theme=dark]{color-scheme:dark;--edge:#6C7A8F;--brand-ink:#FF9CB6;--tx:#F5F7FA;--mut:#B4BDCE;--solid:#19212D;--glass:#1b2033a8;--glass-nav:#10132099;--shine:#ffffff1f;--line:#ffffff17;--hover:#ffffff12;--tint:#ff9cb62b;--shadow:0 8px 24px #0005;--ok:#6FD3B5;--ok-bg:#15332C;--warn:#F2C063;--warn-bg:#382C14;--keep-bg:#252F3D;--off:#3A4657;
+[data-theme=dark]{color-scheme:dark;--edge:#6C7A8F;--brand-ink:#FF9CB6;--tx:#F5F7FA;--mut:#B4BDCE;--solid:#19212D;--glass:#1b2033a8;--glass-nav:#10132099;--shine:#ffffff1f;--line:#ffffff17;--hover:#ffffff12;--tint:#ff9cb62b;--shadow:0 8px 24px #0005;--ok:#6FD3B5;--ok-bg:#15332C;--bad:#FFABAE;--bad-bg:#3E1D26;--warn:#F2C063;--warn-bg:#382C14;--keep-bg:#252F3D;--off:#3A4657;
 --wash:radial-gradient(720px 520px at 12% -5%,#561F40,#561F4000 70%),radial-gradient(760px 560px at 102% 8%,#362873,#36287300 70%),radial-gradient(760px 520px at 72% 108%,#0F4258,#0F425800 70%),radial-gradient(520px 420px at 20% 105%,#3A2352,#3A235200 70%),#0C0F18}
 
 *{box-sizing:border-box;margin:0;padding:0}
@@ -104,6 +104,7 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}
 .guard,.advice{padding:12px 16px;border-radius:12px;border:1px solid var(--line);overflow-wrap:anywhere;flex:none}
 .guard{background:var(--ok-bg);color:var(--ok)}
 .advice{background:var(--warn-bg);color:var(--warn)}
+.advice.bad,.advice[role=alert]{background:var(--bad-bg);color:var(--bad)}
 .foot{display:flex;align-items:center;gap:16px;padding:12px 32px;border-top:1px solid var(--line);background:var(--glass-nav)}
 .foot b{display:block}
 
@@ -271,9 +272,16 @@ body.panel .readings .card{padding:10px 12px}
 .result .advice{max-height:160px;width:100%;text-align:left;font-size:13px}
 .result .actions{justify-content:center}
 .mark{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-size:24px;background:var(--ok-bg);color:var(--ok);flex:none}
-.mark.bad{background:var(--warn-bg);color:var(--warn)}
+.mark.bad{background:var(--bad-bg);color:var(--bad)}
+.mark svg{width:26px;height:26px}
 .toasts{display:flex;flex-direction:column;gap:8px;flex:none;max-height:40%;overflow:auto}
 .toasts.on{padding:36px 32px 0}
-.toast{display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--solid);pointer-events:auto;animation:drop .25s ease-out;flex:none}
+.toast{display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--ok-bg);border-color:var(--ok);pointer-events:auto;animation:drop .25s ease-out;flex:none}
+.toast b,.toast .dot{color:var(--ok)}
+.toast .sub{color:var(--tx)}
+.toast.bad{background:var(--bad-bg);border-color:var(--bad)}
+.toast.bad b,.toast.bad .dot{color:var(--bad)}
+.toast .dot{display:flex;flex:none}
+.toast .dot svg{width:22px;height:22px}
 @keyframes drop{from{transform:translateY(-12px);opacity:0}}
 @media(prefers-reduced-motion:reduce){.toast{animation:none}}

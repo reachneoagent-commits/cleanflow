@@ -7,7 +7,7 @@
   import Check from './Check.svelte';
   import { finished } from './results.svelte.js';
   import Segmented from './Segmented.svelte';
-  import { scanOf, runScan } from './store.svelte.js';
+  import { scanOf, runScan, cancelScan } from './store.svelte.js';
 
   let tab = $state('uninstall');
   let chosen = $state(null);
@@ -18,14 +18,20 @@
   let error = $state('');
   let busy = $state('');
 
+  let stopped = $state({});
+  function cancel(what, task) {
+    stopped[what] = true;
+    invoke('cancel', { task });
+  }
   async function load(what) {
     error = '';
+    stopped[what] = false;
     try {
       if (what === 'uninstall') apps = JSON.parse(await invoke('apps')).filter((a) => !a.bundle_id.startsWith('com.apple.') && a.path.endsWith('.app'));
       if (what === 'updates') updates = JSON.parse(await invoke('updates')).casks;
       if (what === 'startup') helpers = await invoke('startup');
     } catch (e) {
-      error = String(e);
+      if (String(e) !== 'cancelled') error = String(e);
     }
   }
   function open(what) {
@@ -40,6 +46,7 @@
   function pick(list) {
     chosen = list;
     const key = 'leftovers';
+    if (scanOf(key).busy) cancelScan(key);
     Object.assign(scanOf(key), { items: null, note: '', error: '', failed: [] });
     runScan(key, 'scan', { kind: key, targets: targets(list) });
   }
@@ -69,6 +76,10 @@
   let listed = $derived((apps ?? []).filter((a) => a.name.toLowerCase().includes(find.toLowerCase())));
 </script>
 
+{#snippet again(what)}
+  <div class="center"><h2>Cancelled</h2><button class="btn primary" onclick={() => load(what)}>Try again</button></div>
+{/snippet}
+
 {#if chosen}
   {#key chosen}
     <Picker id="leftovers" title={chosen.length === 1 ? `Uninstall ${chosen[0].name}` : `Uninstall ${chosen.length} apps`} intro="Each app and what it left on your Mac." verb="Uninstall"
@@ -87,7 +98,8 @@
   <div class="content">
     {#if error}<div class="advice" role="alert">{error}</div>{/if}
     {#if tab === 'uninstall'}
-      {#if !apps}<Busy text="Listing your apps…" />
+      {#if !apps && stopped.uninstall}{@render again('uninstall')}
+      {:else if !apps}<Busy text="Listing your apps…" cancel={() => cancel('uninstall', 'apps')} />
       {:else}
         <div class="card list">
           {#each listed as a (a.path)}
@@ -98,7 +110,8 @@
         </div>
       {/if}
     {:else if tab === 'updates'}
-      {#if !updates}{#if !error}<Busy text="Checking Homebrew…" />{/if}
+      {#if !updates && stopped.updates}{@render again('updates')}
+      {:else if !updates}{#if !error}<Busy text="Checking Homebrew…" cancel={() => cancel('updates', 'updates')} />{/if}
       {:else if !updates.length}<div class="center"><h2>Up to date</h2><div class="sub">Apps installed with Homebrew have no updates waiting.</div></div>
       {:else}
         <div class="card list">

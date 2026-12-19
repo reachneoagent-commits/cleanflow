@@ -1,3 +1,5 @@
+0.8.2: Scan my Mac on Overview now starts the scan straight away. Every scan and list can be cancelled. Open Trash opens the real Trash (macOS may ask once to let Cleanflow control Finder). Success notes are green and problems are red, with icons.
+
 0.8.1: Uninstall now quits an open app for you, including widget processes that made it say "Quit the app first" when the app was already closed. Success notes no longer cover buttons.
 
 0.8.0: Practice mode is gone, so removals now really move to the Trash and Optimize tasks really run. You review everything before it goes, and get a summary and a note afterwards. Select several apps and uninstall them together. Search, filters and column titles stay in place while you scroll, and the screens fit smaller windows.

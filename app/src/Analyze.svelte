@@ -1,4 +1,5 @@
 <script>
+  import { untrack } from 'svelte';
   import Segmented from './Segmented.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import Ring from './Ring.svelte';
@@ -22,19 +23,29 @@
   let total = $derived(data?.total_size ?? 0);
   let parts = $derived(entries.slice(0, 6).map((e, i) => [total ? (e.size / total) * 100 : 0, COLORS[i]]));
 
+  function cancel() {
+    busy = false;
+    invoke('cancel', { task: 'analyze' });
+  }
+  // Leaving the screen ends a measure nobody will see.
+  $effect(() => () => untrack(() => busy && cancel()));
   async function load(path) {
     busy = true;
     begin('analyze');
     error = '';
     try {
       data = JSON.parse(await invoke('analyze', { path }));
+      busy = false;
+      return true;
     } catch (e) {
+      if (String(e) === 'cancelled') return false;
       error = String(e);
     }
     busy = false;
+    return false;
   }
-  const into = (e) => { if (e.is_dir) { trail.push(data.path); load(e.path); } };
-  const up = () => load(trail.pop());
+  const into = async (e) => { if (e.is_dir) { const from = data.path; if (await load(e.path)) trail.push(from); } };
+  const up = async () => { if (await load(trail.at(-1))) trail.pop(); };
 
   async function trash() {
     const item = asking;
@@ -65,7 +76,7 @@
 <div class="content">
   {#if error}<div class="advice" role="alert">{error}</div>{/if}
   {#if busy}
-    <Busy task="analyze" text="Measuring folders…" sub="Large folders can take a minute." />
+    <Busy task="analyze" text="Measuring folders…" sub="Large folders can take a minute." {cancel} />
   {:else if !data}
     <div class="center"><h2>Look at your home folder</h2><div class="sub">Scanning only looks.</div><button class="btn primary" onclick={() => load(null)}>Start scan</button></div>
   {:else}

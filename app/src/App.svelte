@@ -16,7 +16,7 @@
   import Slim from './Slim.svelte';
   import DevAi from './DevAi.svelte';
   import History from './History.svelte';
-  import { settings, scanOf, loadSettings, saveSettings } from './store.svelte.js';
+  import { settings, scanOf, runScan, loadSettings, saveSettings } from './store.svelte.js';
   import { bytes, found } from './format.js';
 
   let screen = $state('home');
@@ -50,6 +50,12 @@
 
   // The menu bar panel asks for a screen.
   listen('goto', ({ payload }) => (screen = payload));
+
+  // Overview's buttons start the scan too, so it is one click.
+  function go(id) {
+    screen = id;
+    if (['clean', 'purge', 'installers'].includes(id) && !scanOf(id).items) runScan(id, 'scan', { kind: id });
+  }
 
   let folder = $state('');
   function keepFolder() {
@@ -138,7 +144,7 @@
           </div>
         </div>
       {:else if screen === 'home'}
-        <Overview {data} go={(id) => (screen = id)} />
+        <Overview {data} {go} />
       {:else if !data}
         <div class="center"><div class="sub">Reading your Mac…</div></div>
       {:else}
