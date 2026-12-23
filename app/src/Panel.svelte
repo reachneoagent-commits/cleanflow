@@ -74,7 +74,7 @@
         <div class="p-grid">
           {#each cards as c (c.k)}
             <button class="p-card" onclick={c.run}>
-              {@render icon(ICONS[c.icon])}
+              <img src={ART[c.icon]} alt="" />
               <span class="p-text"><b>{c.name}</b><small>{c.line}</small>{#if c.line2}<small>{c.line2}</small>{/if}</span>
               {#if c.value}<em>{c.value}</em>{/if}
               {#if c.act}<i>{c.act}</i>{/if}
