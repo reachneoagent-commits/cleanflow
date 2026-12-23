@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="400" height="400"><style>.l{stroke:currentColor}.s{stroke:inherit}</style><defs>
+<linearGradient id="b" x1=".15" y1="0" x2=".6" y2="1"><stop stop-color="#5CC0FF"/><stop offset=".55" stop-color="#1273F0"/><stop offset="1" stop-color="#1273F0"/></linearGradient>
+<linearGradient id="f" x1="0" y1="0" x2=".9" y2="1"><stop stop-color="#fff" stop-opacity=".62"/><stop offset="1" stop-color="#5CC0FF" stop-opacity=".5"/></linearGradient>
+<linearGradient id="e" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".95"/><stop offset=".6" stop-color="#fff" stop-opacity=".15"/></linearGradient>
+<filter id="blur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6"/></filter><clipPath id="c"><path d="M52 50V17Q52 9 60 11Q86 17 91 42Q92 50 84 50Z"/></clipPath></defs>
+<g fill="url(#b)" stroke="#1273F0"><circle cx="45" cy="54" r="37"/></g>
+<g clip-path="url(#c)"><rect width="100" height="100" fill="#5CC0FF"/><g fill="#1273F0" stroke="#1273F0" filter="url(#blur)"><circle cx="45" cy="54" r="37"/></g></g>
+<g fill="url(#f)"><path d="M52 50V17Q52 9 60 11Q86 17 91 42Q92 50 84 50Z"/></g><g fill="none" stroke="url(#e)" stroke-width="1.4"><path d="M52 50V17Q52 9 60 11Q86 17 91 42Q92 50 84 50Z"/></g><g fill="#fff" color="#fff"><circle cx="36" cy="63" r="7"/></g></svg>

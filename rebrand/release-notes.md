@@ -1,3 +1,5 @@
+0.9.1: New icons and a matching look. Every icon is now a solid shape behind a frosted one, and the cards, buttons and colours follow them, in light and dark. Smart scan has its own icon, a screen, and the menu bar panel and Status use the same set.
+
 0.9.0: A new look and a safer Cleanflow.
 
 - **Smart scan**: one scan covers caches, developer tools, AI models, old projects, installers and deleted apps. Each area lights up while it is being checked, and you can stop at any time.
