@@ -4,6 +4,12 @@ name: Cleanflow release
 # (version from app/src-tauri/tauri.conf.json). The app is ad-hoc signed.
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Which GitHub Mac builds it. Use Intel when the Apple chip queue is stuck.
+        type: choice
+        default: macos-latest
+        options: [macos-latest, macos-15-intel]
 
 permissions:
   contents: write
@@ -14,7 +20,7 @@ concurrency:
 
 jobs:
   macos:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner }}
     steps:
       - uses: actions/checkout@v7
       - run: python3 rebrand/apply.py --check
