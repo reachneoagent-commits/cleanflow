@@ -30,7 +30,7 @@
           {#if list.length > 20 && !all[group]}<div class="pick"><button class="link" onclick={() => (all[group] = true)}>Show {list.length - 20} smaller items ({bytes(size(list.slice(20)))})</button></div>{/if}
         {/each}
       </div>
-      <div class="between"><span>{kept.length} of {items.length} items</span><b class="num">{bytes(size(kept))}</b></div>
+      <div class="between"><span>{kept.length} of {items.length} items{size(items) - size(kept) >= 1e6 ? ` · ${bytes(size(items) - size(kept))} not ticked` : ''}</span><b class="num">{bytes(size(kept))}</b></div>
       <div class="actions">
         <AlertDialog.Cancel class="btn">Go back</AlertDialog.Cancel>
         <AlertDialog.Action class="btn primary" disabled={!kept.length} onclick={ok}>{yes}</AlertDialog.Action>

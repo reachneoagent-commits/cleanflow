@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSAppleEventsUsageDescription</key>
-  <string>Cleanflow asks Finder to open the Trash, and asks apps to quit when you choose to.</string>
+  <string>Cleanflow asks Finder to show, open and empty the Trash when you choose to, and asks apps to quit.</string>
 </dict>
 </plist>

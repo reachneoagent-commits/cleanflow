@@ -4,6 +4,7 @@
 - **Deleted apps**: the list filters as you type. Tick one or several, see their files once more, and move them to the Trash together.
 - **Search and tick boxes** in more lists: apps, updates, the disk map and the Trash.
 - **Trash**: a new screen to look inside, put things back and empty it. It is in the menu bar panel too. Emptying always asks first.
+- **Fixed**: macOS could refuse to let Cleanflow open the Trash without asking you.
 
 0.9.1: New icons and a matching look. Every icon is now a solid shape behind a frosted one, and the cards, buttons and colours follow them, in light and dark. Smart scan has its own icon, a screen, and the menu bar panel and Status use the same set.
 
