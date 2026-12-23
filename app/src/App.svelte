@@ -111,7 +111,7 @@
           <div class="set">
             <div><h2>Safety</h2><div class="sub">What Cleanflow may change.</div></div>
             <div class="card">
-              <div class="line"><span class="grow"><b>Never clean these</b><div class="sub">Always kept: Ai Projects, ReachNeoVault, AI chat history, Ollama models, keys, Mail, Messages and cloud folders.</div></span></div>
+              <div class="line"><span class="grow"><b>Never clean these</b><div class="sub">Always kept: git history, your Photos library, AI chat history, Ollama models, keys, Mail, Messages and cloud folders.</div></span></div>
               {#each settings.never as path, i}
                 <div class="line"><span class="grow sub">{path}</span>
                   <button class="btn sm" aria-label={`Remove ${path}`} onclick={() => saveSettings({ never: settings.never.filter((_, j) => j !== i) })}>Remove</button></div>
