@@ -5,27 +5,28 @@
   import Check from './Check.svelte';
   import { finished } from './results.svelte.js';
 
-  let tasks = $state([]);
+  import { place } from './store.svelte.js';
+  let tasks = $derived(place.tasks ?? []);
   let error = $state('');
   let asking = $state(false);
-  let running = $state(false);
-  let step = $state(0);
+  let step = $derived(place.step);
+  let running = $derived(step > 0);
   let selected = $state('');
-  invoke('optimize_list')
-    .then((list) => { tasks = list.map(([id, name, what]) => ({ id, name, what, on: false, result: '', state: '' })); selected = tasks[0]?.id; })
+  if (!place.tasks) invoke('optimize_list')
+    .then((list) => (place.tasks = list.map(([id, name, what]) => ({ id, name, what, on: false, result: '', state: '' }))))
     .catch((e) => (error = String(e)));
 
   let picked = $derived(tasks.filter((t) => t.on));
-  let current = $derived(tasks.find((t) => t.id === selected));
+  let current = $derived(tasks.find((t) => t.id === selected) ?? tasks[0]);
 
   async function go() {
     asking = false;
-    running = true;
-    step = 0;
+    place.step = 0;
     const failed = [];
-    const count = picked.length;
-    for (const t of picked) {
-      step += 1;
+    const list = picked;
+    const count = list.length;
+    for (const t of list) {
+      place.step += 1;
       selected = t.id;
       t.state = 'Running…';
       try {
@@ -37,7 +38,7 @@
         failed.push({ path: t.name, reason: String(e) });
       }
     }
-    running = false;
+    place.step = 0;
     finished({ title: 'Optimize finished', detail: `${count - failed.length} of ${count} tasks done. Each task shows what it reported.`, failed, stay: true });
   }
 </script>
@@ -48,9 +49,9 @@
   <div class="split">
     <div class="card">
       {#each tasks as t (t.id)}
-        <div class="cat" class:sel={selected === t.id}>
+        <div class="cat" class:sel={current?.id === t.id}>
           <Check label={t.name} checked={t.on} disabled={running} onchange={(on) => (t.on = on)} />
-          <button class="plain" aria-pressed={selected === t.id} onclick={() => (selected = t.id)}><b>{t.name}</b><em>{t.state}</em></button>
+          <button class="plain" aria-pressed={current?.id === t.id} onclick={() => (selected = t.id)}><b>{t.name}</b><em>{t.state}</em></button>
         </div>
       {/each}
     </div>

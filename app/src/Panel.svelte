@@ -13,6 +13,7 @@
   let gpu = $state(null);
   let error = $state('');
   let open = $state('');
+  let bin = $state('');
   const NAMES = { mem: 'Memory', cpu: 'Processor', gpu: 'Graphics' };
 
   const go = (screen) => invoke('open_main', { screen });
@@ -35,11 +36,16 @@
   ].filter(Boolean));
 
   // One suggestion, from what was just read. It only opens a screen; nothing is removed here.
+  async function empty() {
+    bin = 'busy';
+    try { await invoke('trash_empty'); bin = 'done'; } catch (e) { bin = ''; error = String(e); }
+  }
+
   let tip = $derived.by(() => {
     if (!data) return null;
     if (disk?.used_percent >= 85) return { art: 'clean', title: 'Free up disk space', text: `Your disk is ${Math.round(disk.used_percent)}% full. See which caches and logs can go.`, button: 'Review caches', run: () => go('clean') };
     if (data.memory && data.memory.pressure !== 'normal') return { art: 'status', title: 'Memory is under pressure', text: 'Quitting apps you are not using will help.', button: 'See what is using it', run: () => (open = 'mem') };
-    if (data.trash_size > 1e9) return { art: 'clean', title: 'Check your Trash', text: `It holds ${bytes(data.trash_size)}. Look inside before emptying it.`, button: 'Open Trash', run: () => invoke('open_trash').catch((e) => (error = String(e))) };
+    if (data.trash_size > 1e9) return { art: 'clean', title: 'Check your Trash', text: `It holds ${bytes(data.trash_size)}. Look inside before emptying it.`, button: 'See the Trash', run: () => go('trash') };
     return { art: 'installers', title: 'Look for old installers', text: 'Downloaded installers often stay after the app is installed.', button: 'Review installers', run: () => go('installers') };
   });
 
@@ -70,7 +76,7 @@
         <img src={ART.status} alt="" />
       </header>
       <div class="p-body">
-        {#if error}<div class="advice" role="alert">Could not read this Mac: {error}</div>{/if}
+        {#if error}<div class="advice" role="alert">{error}</div>{/if}
         <div class="p-grid">
           {#each cards as c (c.k)}
             <button class="p-card" onclick={c.run}>
@@ -80,6 +86,11 @@
               {#if c.act}<i>{c.act}</i>{/if}
             </button>
           {/each}
+        </div>
+        <div class="p-bin"><img src={ART.trash} alt="" />
+          {#if bin === 'ask'}<span class="p-text"><b>Empty the Trash?</b><small>This can’t be undone.</small></span><button class="btn sm" onclick={() => (bin = '')}>Cancel</button><button class="btn sm primary" onclick={empty}>Empty</button>
+          {:else}<span class="p-text" role="status"><b>Trash</b><small>{bin === 'busy' ? 'Emptying…' : bin === 'done' ? 'Emptied' : data?.trash_size > 0 ? bytes(data.trash_size) : 'Look inside, or empty it'}</small></span>
+            <button class="btn sm" onclick={() => go('trash')}>Look</button><button class="btn sm" disabled={bin === 'busy'} onclick={() => (bin = 'ask')}>Empty…</button>{/if}
         </div>
         {#if tip}
           <h3>Today’s suggestion</h3>

@@ -18,5 +18,6 @@ import optimize from './art/optimize.svg';
 import purge from './art/purge.svg';
 import settings from './art/settings.svg';
 import status from './art/status.svg';
+import trash from './art/trash.svg';
 
-export const ART = { analyze, apps, bat, clean, cpu, dev, devai, disk, done, gone, gpu, home, installers, mem, net, optimize, purge, settings, status, history: settings, leftovers: gone, removed: gone };
+export const ART = { analyze, apps, bat, clean, cpu, dev, devai, disk, done, gone, gpu, home, installers, mem, net, optimize, purge, settings, status, trash, history: settings, leftovers: gone, removed: gone };

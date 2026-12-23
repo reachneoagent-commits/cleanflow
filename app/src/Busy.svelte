@@ -3,7 +3,7 @@
   import { progress } from './progress.svelte.js';
   // `cancel` is only given for looks, never while something is being changed.
   import { ART } from './art.js';
-  let { text, sub = 'Looking only. Nothing is removed.', task = '', cancel = null } = $props();
+  let { text, sub = 'Looking only. You can use other screens while this runs.', task = '', cancel = null } = $props();
 
   const mounted = Date.now();
   let now = $state(Date.now());
@@ -31,6 +31,6 @@
     <div class="sub trunc" title={p?.detail ?? ''}>{p?.detail || ' '}</div>
     {#if quiet}<div class="sub">Still working. Large folders can take a few minutes. If macOS is asking for permission, answer it to continue.</div>{/if}
     <div class="sub">{sub}</div>
-    {#if cancel}<button class="btn" style="align-self:center" onclick={cancel}>Cancel</button>{/if}
+    {#if cancel}<button class="btn" style="align-self:center" onclick={cancel}>Stop</button>{/if}
   </div>
 </div>

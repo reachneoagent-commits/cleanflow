@@ -1,8 +1,7 @@
 // One scan over every area, and what it found. Each area keeps its own slot, so its screen shows the same result.
 import { invoke } from '@tauri-apps/api/core';
-import { begin } from './progress.svelte.js';
 import { results } from './results.svelte.js';
-import { scanOf, runScan, cancelScan } from './store.svelte.js';
+import { scanOf, runScan, cancelScan, looks, look, stopLook } from './store.svelte.js';
 
 export const AREAS = [
   { id: 'clean', name: 'System junk', what: 'Caches and logs macOS and apps rebuild' },
@@ -11,14 +10,14 @@ export const AREAS = [
   { id: 'installers', name: 'Installers', what: 'Disk images and packages you downloaded' },
 ];
 
-export const smart = $state({ busy: false, done: false, gone: null, goneBusy: false });
+export const smart = $state({ busy: false, done: false, working: '' });
 let round = 0;
 
 export async function smartScan() {
   if (smart.busy) return;
   const mine = ++round;
   results.notes = [];
-  Object.assign(smart, { busy: true, done: false, gone: null });
+  Object.assign(smart, { busy: true, done: false });
   // The engine's long scan runs beside the short ones.
   await Promise.all([
     runScan('clean', 'scan', { kind: 'clean' }),
@@ -36,18 +35,9 @@ export function smartCancel() {
   round += 1;
   smart.busy = false;
   for (const { id } of AREAS) if (scanOf(id).busy) cancelScan(id);
-  if (smart.goneBusy) invoke('cancel', { task: 'removed' });
+  if (looks.removed.busy) stopLook('removed');
 }
-export async function findGone() {
-  if (smart.goneBusy) return;
-  smart.goneBusy = true;
-  begin('removed');
-  try {
-    smart.gone = await invoke('removed_apps');
-  } finally {
-    smart.goneBusy = false;
-  }
-}
+export const findGone = () => look('removed', () => invoke('removed_apps'));
 
 // Two areas can list the same folder, or one inside another's. Each is counted once.
 // Inside one area the sizes already leave out what has its own row.

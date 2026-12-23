@@ -220,6 +220,25 @@ pub fn trash(path: &Path) -> Result<PathBuf, String> {
     landed.and_then(|u| u.path()).map(|p| PathBuf::from(p.to_string())).ok_or_else(|| "moved, but macOS did not say where".into())
 }
 
+/// Whether `path` is one thing lying directly in this person's Trash, and not the Trash itself.
+fn in_trash(path: &Path, home: &Path) -> bool {
+    let bin = home.join(".Trash");
+    path.parent() == Some(bin.as_path())
+        && path.file_name().is_some_and(|n| n != ".DS_Store")
+        && !path.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+        // A Trash that is really a link to somewhere else is left alone.
+        && bin.symlink_metadata().is_ok_and(|m| m.is_dir())
+}
+
+/// Deletes one thing in the Trash for good. The only permanent delete in Cleanflow; links are removed, never followed.
+pub fn erase(path: &Path, home: &Path) -> Result<(), String> {
+    if !in_trash(path, home) {
+        return Err("not in the Trash".into());
+    }
+    let kind = path.symlink_metadata().map_err(|_| "no longer there".to_string())?;
+    if kind.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) }.map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -388,5 +407,24 @@ mod tests {
             assert!(ok(rel), "{rel} may go");
         }
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// Only the rule is tested here; nothing is deleted.
+    #[test]
+    fn only_things_lying_directly_in_the_trash_may_be_erased() {
+        let home = std::env::temp_dir().join(format!("cf-bin-test-{}", std::process::id()));
+        std::fs::create_dir_all(home.join(".Trash")).unwrap();
+        for bad in [".Trash", ".Trash/old/deep", ".Trash/../Documents", ".Trash/..", "Documents", "Documents/letter", ".Trash/.DS_Store", ".Trashes/x", ""] {
+            assert!(!in_trash(&home.join(bad), &home), "{bad}");
+        }
+        assert!(!in_trash(Path::new("/"), &home));
+        assert!(!in_trash(Path::new(".Trash/old"), &home));
+        assert!(in_trash(&home.join(".Trash/old"), &home));
+        // A Trash that is a link leads somewhere else, and so does one that is missing.
+        let other = home.join("linked");
+        std::fs::create_dir_all(&other).unwrap();
+        std::os::unix::fs::symlink(home.join(".Trash"), other.join(".Trash")).unwrap();
+        assert!(!in_trash(&other.join(".Trash/old"), &other));
+        assert!(!in_trash(&home.join("none/.Trash/old"), &home.join("none")));
     }
 }

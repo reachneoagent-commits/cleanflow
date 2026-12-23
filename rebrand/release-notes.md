@@ -1,3 +1,10 @@
+0.10.0: Scans keep going, and you choose what goes.
+
+- **Scans keep running** when you open another screen, and the result is there when you come back. The side menu shows what is still working. Every scan has a Stop button, and every result a Rescan or Refresh button.
+- **Deleted apps**: the list filters as you type. Tick one or several, see their files once more, and move them to the Trash together.
+- **Search and tick boxes** in more lists: apps, updates, the disk map and the Trash.
+- **Trash**: a new screen to look inside, put things back and empty it. It is in the menu bar panel too. Emptying always asks first.
+
 0.9.1: New icons and a matching look. Every icon is now a solid shape behind a frosted one, and the cards, buttons and colours follow them, in light and dark. Smart scan has its own icon, a screen, and the menu bar panel and Status use the same set.
 
 0.9.0: A new look and a safer Cleanflow.

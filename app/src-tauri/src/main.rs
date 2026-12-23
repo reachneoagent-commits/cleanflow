@@ -61,6 +61,7 @@ fn menu_bar_icon(app: &AppHandle) -> tauri::Result<()> {
         app,
         &[
             &MenuItem::with_id(app, "open", "Open Cleanflow", true, None::<&str>)?,
+            &MenuItem::with_id(app, "trash", "Trash…", true, None::<&str>)?,
             &MenuItem::with_id(app, "quit", "Quit Cleanflow", true, None::<&str>)?,
         ],
     )?;
@@ -71,6 +72,7 @@ fn menu_bar_icon(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => open_main(app.clone(), None),
+            "trash" => open_main(app.clone(), Some("trash".into())),
             "quit" => app.exit(0),
             _ => {}
         })
@@ -158,7 +160,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             status, top_apps, open_main, meter::readings,
             tools::settings_get, tools::settings_set, tools::scan, tools::remove, tools::history, tools::put_back,
-            tools::reveal, tools::open_trash, tools::apps, tools::app_icon, tools::snapshots, tools::removed_apps, tools::updates, tools::update_app, tools::startup,
+            tools::reveal, tools::open_trash, tools::trash_list, tools::trash_erase, tools::trash_empty, tools::trash_back, tools::open_disk_access, tools::apps, tools::app_icon, tools::snapshots, tools::removed_apps, tools::updates, tools::update_app, tools::startup,
             tools::set_startup, tools::optimize_list, tools::optimize_run,
             tools::analyze, tools::machine, tools::quit_app, jobs::cancel,
             ai::ai_get, ai::ai_set, ai::ai_key, ai::ai_models, ai::ai_explain

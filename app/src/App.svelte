@@ -16,7 +16,9 @@
   import Analyze from './Analyze.svelte';
   import DevAi from './DevAi.svelte';
   import History from './History.svelte';
-  import { settings, scanOf, runScan, loadSettings, saveSettings } from './store.svelte.js';
+  import Trash from './Trash.svelte';
+  import { smart } from './smart.svelte.js';
+  import { looks, place, settings, scanOf, runScan, loadSettings, saveSettings } from './store.svelte.js';
   import { AREAS } from './smart.svelte.js';
   import { bytes, found } from './format.js';
 
@@ -60,6 +62,12 @@
     if (AREAS.some((a) => a.id === id) && !scanOf(id).items) runScan(id, 'scan', { kind: id });
   }
 
+  // A screen that is still looking shows it in the menu, wherever the person is.
+  const busy = (id) => scanOf(id)?.busy || scanOf(id)?.working || looks[id]?.busy || {
+    home: smart.busy || smart.working, devai: looks.machine.busy, trash: place.binning, optimize: place.step > 0,
+    apps: scanOf('leftovers').busy || scanOf('leftovers').working || place.updating || ['uninstall', 'removed', 'updates', 'startup'].some((k) => looks[k].busy),
+  }[id];
+
   let folder = $state('');
   function keepFolder() {
     const path = folder.trim().replace(/\/+$/, '');
@@ -69,7 +77,7 @@
 </script>
 
 <div class="drag" data-tauri-drag-region></div>
-<div class="win" data-tone={screen === 'apps' && part === 'removed' ? 'gone' : screen}>
+<div class="win" data-tone={screen === 'apps' && place.apps.tab === 'removed' ? 'gone' : screen}>
   <div class="sky" aria-hidden="true"><i></i><i></i><i></i></div>
   <nav>
     <div class="brand">
@@ -80,13 +88,13 @@
       {#if n.id === 'settings'}<div class="gap"></div>{/if}
       <button class="item" class:on={screen === n.id} aria-current={screen === n.id ? 'page' : undefined} onclick={() => { part = ''; screen = n.id; }}>
         <img src={ART[n.id]} alt="" /><span>{n.label}</span>
-        {#if scanOf(n.id)?.busy}<b class="spin small" role="img" aria-label="working"></b>
+        {#if busy(n.id)}<b class="spin small" role="img" aria-label="working"></b>
         {:else if AREAS.some((a) => a.id === n.id) && scanOf(n.id).items?.length}<em>{bytes(found(scanOf(n.id).items))}</em>{/if}
       </button>
     {/each}
   </nav>
   <main>
-    <Results home={() => (screen = 'home')} />
+    <Results home={() => (screen = 'home')} trash={() => (screen = 'trash')} />
     <section class="screen">
       {#if error}<div class="content" style="flex:none"><div class="advice" role="alert">Could not read this Mac: {error}</div></div>{/if}
       {#if screen === 'clean'}
@@ -96,7 +104,7 @@
       {:else if screen === 'installers'}
         <Picker id="installers" title="Installers" intro="Downloaded installer files you may no longer need." />
       {:else if screen === 'apps'}
-        {#key part}<Apps first={part || 'uninstall'} />{/key}
+        {#key part}<Apps first={part} />{/key}
       {:else if screen === 'optimize'}
         <Optimize />
       {:else if screen === 'analyze'}
@@ -104,7 +112,9 @@
       {:else if screen === 'devai'}
         <DevAi />
       {:else if screen === 'history'}
-        <History back={() => (screen = 'settings')} />
+        <History back={() => (screen = 'settings')} trash={() => (screen = 'trash')} />
+      {:else if screen === 'trash'}
+        <Trash />
       {:else if screen === 'settings'}
         <div class="head"><img class="mini" src={ART.settings} alt="" /><h1 class="grow">Settings</h1></div>
         <div class="content">
