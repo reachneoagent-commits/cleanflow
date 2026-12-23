@@ -1,6 +1,8 @@
 //! Every screen's commands. Scans only look; `remove` and `put_back` are the file changes.
 
+use base64::Engine;
 use objc2_app_kit::NSRunningApplication;
+use objc2_foundation::NSString;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -11,7 +13,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::{jobs, safety};
+use crate::{jobs, safety, trace};
 
 type Out<T> = Result<T, String>;
 
@@ -248,7 +250,7 @@ pub fn parse_clean_list(text: &str) -> Vec<(String, String, u64)> {
     found
 }
 
-fn advice(path: &str) -> (&'static str, &'static str) {
+fn advice(path: &str, home: &Path) -> (&'static str, &'static str) {
     const CHECK: &[(&str, &str)] = &[
         ("/Service Worker", "Offline data of web apps. Sites download it again."),
         ("/Application Support/", "Sits among app data. Read the path first."),
@@ -261,8 +263,23 @@ fn advice(path: &str) -> (&'static str, &'static str) {
     ];
     match CHECK.iter().find(|(key, _)| path.contains(key)) {
         Some((_, why)) => ("check", why),
-        None => ("safe", "Cache or log. It is rebuilt when needed."),
+        None if safety::disposable(Path::new(path), home) => ("safe", "Cache or log. It is rebuilt when needed."),
+        None => ("check", "Not a place Cleanflow knows as a cache. Read the path first."),
     }
+}
+
+/// The app a cache folder belongs to, from a folder named with the app's own id.
+fn owner(path: &str) -> Option<&str> {
+    let (_, rest) = path.split_once("/Library/Caches/").or_else(|| path.split_once("/Library/Containers/"))?;
+    let id = rest.split('/').next()?;
+    (id.split('.').count() > 2).then_some(id)
+}
+
+/// The name of an app that is open now, by its id.
+fn open_app(id: &str) -> Option<String> {
+    let running = NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(id));
+    let first = running.firstObject()?;
+    Some(first.localizedName().map_or_else(|| id.to_string(), |n| n.to_string()))
 }
 
 fn finish(app: &AppHandle, seen: &Seen, kind: &str, home: &Path, never: &[PathBuf], mut items: Vec<Item>) -> Vec<Item> {
@@ -276,11 +293,30 @@ fn finish(app: &AppHandle, seen: &Seen, kind: &str, home: &Path, never: &[PathBu
             tell(app, kind, "Checking what is safe to remove", n, total, &short(&item.path, home));
             told = Instant::now();
         }
-        if let Err(why) = safety::check(Path::new(&item.path), home, never) {
+        let at = Path::new(&item.path);
+        let verdict = if kind == "leftovers" { safety::check_traced(at, home, never) } else { safety::check(at, home, never) };
+        if item.group == trace::MENTIONS {
+            continue;
+        }
+        if kind == "leftovers" && verdict.is_ok() {
+            let unsaved = safety::unsaved_within(at);
+            if !unsaved.is_empty() {
+                let names: Vec<String> = unsaved.iter().take(3).map(|r| r.strip_prefix(at).map_or_else(|_| String::new(), |p| p.display().to_string())).filter(|n| !n.is_empty()).collect();
+                let more = if unsaved.len() > 3 { " and others" } else { "" };
+                item.advice = "check";
+                item.checked = false;
+                item.why = format!("{} Project copies inside have changes: {}{more}.", item.why, if names.is_empty() { "this folder".into() } else { names.join(", ") });
+            }
+        }
+        if let Err(why) = verdict {
             item.advice = "keep";
             item.why = format!("Cleanflow will not remove it: {why}.");
             item.checked = false;
         }
+    }
+    // What Cleanflow will not remove is not shown. An uninstall still gets the count, so nobody thinks everything went.
+    if kind != "leftovers" {
+        items.retain(|i| i.advice != "keep");
     }
     items.sort_by(|a, b| b.size.cmp(&a.size));
     let allowed = items.iter().filter(|i| i.advice != "keep").map(|i| PathBuf::from(&i.path)).collect();
@@ -288,6 +324,24 @@ fn finish(app: &AppHandle, seen: &Seen, kind: &str, home: &Path, never: &[PathBu
         seen.0.lock().unwrap().insert(kind.to_string(), (Instant::now(), allowed));
     }
     items
+}
+
+/// Cache folders the engine does not know by name. They are shown, and never ticked for the person.
+/// Apple's own are left out: the engine lists the ones that are fine to clear.
+fn other_caches(home: &Path, known: &[String]) -> Vec<(String, u64)> {
+    const WORTH: u64 = 5_000_000;
+    let Ok(entries) = std::fs::read_dir(home.join("Library/Caches")) else { return Vec::new() };
+    entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).filter_map(|e| {
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        let path = e.path().to_string_lossy().into_owned();
+        let inside = format!("{path}/");
+        let apple = name.contains("com.apple.") || !name.contains('.') && ["cloudkit", "familycircle", "geoservices", "passkit", "askpermissiond"].contains(&name.as_str());
+        if apple || known.iter().any(|k| *k == path || k.starts_with(&inside)) {
+            return None;
+        }
+        let size = size_of(&e.path());
+        (size >= WORTH).then_some((path, size))
+    }).collect()
 }
 
 fn scan_clean(app: &AppHandle, home: &Path) -> Out<Vec<Item>> {
@@ -318,10 +372,26 @@ fn scan_clean(app: &AppHandle, home: &Path) -> Out<Vec<Item>> {
         return Err("The engine did not write a new preview, so there is nothing to show.".into());
     }
     let text = std::fs::read_to_string(&list).map_err(|e| e.to_string())?;
-    Ok(parse_clean_list(&text).into_iter().filter(|(p, ..)| Path::new(p).symlink_metadata().is_ok()).map(|(path, group, size)| {
-        let (advice, why) = advice(&path);
-        Item { name: file_name(&path), group, size, advice, why: why.into(), checked: advice == "safe", path }
-    }).collect())
+    // An open app may be writing to its cache, so that one waits until the app is closed.
+    let mut open: HashMap<String, Option<String>> = HashMap::new();
+    let listed = parse_clean_list(&text);
+    let known: Vec<String> = listed.iter().map(|(p, ..)| p.clone()).collect();
+    let extra: Vec<Item> = other_caches(home, &known).into_iter().map(|(path, size)| {
+        let why = match owner(&path).and_then(open_app) {
+            Some(name) => format!("{name} is open and may be using it. Quit it first."),
+            None => "An app's cache. The app makes it again, but may be slower the first time.".into(),
+        };
+        Item { name: file_name(&path), group: "App caches".into(), size, advice: "check", why, checked: false, path }
+    }).collect();
+    Ok(listed.into_iter().filter(|(p, ..)| Path::new(p).symlink_metadata().is_ok()).map(|(path, group, size)| {
+        let (advice, why) = advice(&path, home);
+        let user = owner(&path).and_then(|id| open.entry(id.into()).or_insert_with(|| open_app(id)).clone());
+        let (advice, why) = match user {
+            Some(name) if advice == "safe" => ("check", format!("{name} is open and may be using it. Quit it first.")),
+            _ => (advice, why.to_string()),
+        };
+        Item { name: file_name(&path), group, size, advice, why, checked: advice == "safe", path }
+    }).chain(extra).collect())
 }
 
 fn scan_purge(app: &AppHandle) -> Out<Vec<Item>> {
@@ -365,14 +435,24 @@ fn scan_devai(app: &AppHandle, home: &Path) -> Out<Vec<Item>> {
         (".cache/uv", "uv cache", "safe", "Downloads again when needed."),
         (".bun/install/cache", "Bun cache", "safe", "Downloads again when needed."),
         ("Library/Developer/Xcode/DerivedData", "Xcode build data", "check", "Xcode rebuilds it. The next build is slower."),
-        (".cache/huggingface", "Hugging Face models", "check", "AI models. Downloading them again can take a long time."),
-        (".ollama/models", "Ollama models", "keep", "Manage these with Ollama."),
-        ("Library/Application Support/LM Studio", "LM Studio data", "keep", "Holds models and chats."),
-        ("Library/Containers/com.docker.docker", "Docker data", "keep", "Holds containers and databases."),
-        (".claude", "Claude Code history", "keep", "Your chat history."),
-        (".codex", "Codex history", "keep", "Your chat history."),
+        ("Library/Caches/ms-playwright", "Playwright test browsers", "safe", "Downloads again when needed."),
+        ("Library/Caches/go-build", "Go build cache", "safe", "Rebuilt on the next build."),
+        ("Library/Caches/node-gyp", "Node build files", "safe", "Downloads again when needed."),
+        ("Library/Caches/pnpm", "pnpm cache", "safe", "Downloads again when needed."),
+        (".npm/_npx", "npx tools", "safe", "Downloads again when needed."),
+        ("Library/pnpm/store", "pnpm package store", "check", "Projects share it. pnpm downloads it again."),
+        (".cargo/registry", "Rust libraries", "check", "Downloaded again on the next build."),
+        (".cargo/git", "Rust libraries from Git", "check", "Downloaded again on the next build."),
+        (".gradle/caches", "Gradle cache", "check", "Downloaded again on the next build."),
+        ("Library/Application Support/Google/Chrome/OptGuideOnDeviceModel", "Chrome's built-in AI model", "check", "Chrome may download it again. Quit Chrome first."),
+        (".lmstudio/models", "LM Studio models", "check", "AI models. Downloading them again can take a long time."),
+        (".omlx/models", "oMLX models", "check", "AI models. Downloading them again can take a long time."),
+        (".cache/puppeteer", "Puppeteer test browsers", "safe", "Downloads again when needed."),
+        (".hermes/cache/uv", "Hermes uv cache", "safe", "Downloads again when needed."),
+        (".hermes/cache/pnpm", "Hermes pnpm cache", "safe", "Downloads again when needed."),
+        (".omlx/cache", "oMLX cache", "safe", "Rebuilt when needed."),
     ];
-    Ok(FOUND.iter().enumerate().filter_map(|(n, (rel, name, advice, why))| {
+    let mut items: Vec<Item> = FOUND.iter().enumerate().filter_map(|(n, (rel, name, advice, why))| {
         tell(app, "devai", "Measuring", n, FOUND.len(), name);
         let path = home.join(rel);
         if !path.exists() {
@@ -387,10 +467,150 @@ fn scan_devai(app: &AppHandle, home: &Path) -> Out<Vec<Item>> {
             why: (*why).into(),
             checked: false,
         })
-    }).collect())
+    }).filter(|i| i.size > 0).collect();
+    for i in &mut items {
+        i.group = if i.why.contains("AI model") || i.name.contains("AI model") || i.name.ends_with("models") { "AI models" }
+            else { "Developer caches" }.into();
+    }
+    items.extend(old_backups(&home.join(".hermes")));
+    items.extend(hugging_face(app, &home.join(".cache/huggingface/hub")));
+    Ok(items)
+}
+
+/// Whole copies of its database that Hermes makes before an update and never clears.
+fn old_backups(dir: &Path) -> Vec<Item> {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        (name.starts_with("state.db.pre-update") && name.ends_with(".bak")).then(|| Item {
+            size: size_of(&e.path()), path: e.path().to_string_lossy().into_owned(), name, group: "Old backups".into(),
+            advice: "check", why: "A copy Hermes made before an update. The database it uses now is a separate file.".into(), checked: false,
+        })
+    }).collect()
+}
+
+/// Each downloaded model on its own row, and downloads that never finished.
+fn hugging_face(app: &AppHandle, hub: &Path) -> Vec<Item> {
+    let Ok(entries) = std::fs::read_dir(hub) else { return Vec::new() };
+    let mut items = Vec::new();
+    for e in entries.flatten() {
+        let folder = e.file_name().to_string_lossy().into_owned();
+        let Some((kind, name)) = folder.split_once("--") else { continue };
+        let name = name.replace("--", "/");
+        tell(app, "devai", "Measuring", 0, 0, &name);
+        let row = |path: PathBuf, name: String, advice, why: &str| Item {
+            size: size_of(&path), path: path.to_string_lossy().into_owned(), name, group: "AI models".into(), advice, why: why.into(), checked: false,
+        };
+        let mut partial = Vec::new();
+        for b in std::fs::read_dir(e.path().join("blobs")).into_iter().flatten().flatten() {
+            // A download still running keeps changing its file.
+            let still = b.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|d| d > Duration::from_secs(24 * 3600)));
+            if still && b.file_name().to_string_lossy().ends_with(".incomplete") {
+                partial.push(row(b.path(), format!("{name} (unfinished download)"), "safe", "A download that stopped partway. Nothing uses it."));
+            }
+        }
+        let mut whole = row(e.path(), name, "check", if kind == "models" { "An AI model from Hugging Face. Downloading it again can take a long time." } else { "A Hugging Face download. It can be downloaded again." });
+        whole.size -= partial.iter().map(|p| p.size).sum::<u64>().min(whole.size);
+        items.push(whole);
+        items.extend(partial);
+    }
+    items
+}
+
+/// Spotlight's list of apps, wherever they are kept. Empty when Spotlight is off.
+fn spotlight_apps() -> String {
+    let mut c = command("/usr/bin/mdfind");
+    c.arg("kMDItemContentType == 'com.apple.application-bundle'");
+    output(c).unwrap_or_default()
+}
+
+fn known_apps(app: &AppHandle) -> Vec<trace::App> {
+    data_dir(app).ok().and_then(|d| std::fs::read_to_string(d.join("known-apps.json")).ok())
+        .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// Remembers the apps that are here, so one dragged to the Trash later can still be traced.
+fn remember(app: &AppHandle, here: &[trace::App]) {
+    let mut all: HashMap<String, trace::App> = known_apps(app).into_iter().map(|a| (a.path.clone(), a)).collect();
+    all.extend(here.iter().filter(|a| !a.path.starts_with("/System/") && !a.bundle.starts_with("com.apple.")).map(|a| (a.path.clone(), a.clone())));
+    let list: Vec<_> = all.into_values().collect();
+    if let (Ok(dir), Ok(text)) = (data_dir(app), serde_json::to_string(&list)) {
+        let _ = std::fs::write(dir.join("known-apps.json"), text);
+    }
+}
+
+#[derive(Serialize)]
+pub struct Gone {
+    name: String,
+    bundle: String,
+    size: u64,
+    places: usize,
+    /// Seconds since 1970.
+    changed: u64,
+}
+
+/// Apps that are no longer here but left files behind.
+#[tauri::command]
+pub async fn removed_apps(app: AppHandle) -> Out<Vec<Gone>> {
+    looking("removed", move || {
+        let home = home()?;
+        tell(&app, "removed", "Listing the apps you have", 0, 0, "");
+        let here = trace::installed(&home, &spotlight_apps());
+        let gone = trace::removed(&home, &here, &known_apps(&app), trace::commands(&home));
+        remember(&app, &here);
+        let total = gone.len();
+        let mut list = Vec::new();
+        for (n, old) in gone.into_iter().enumerate() {
+            if jobs::stopped() {
+                break;
+            }
+            tell(&app, "removed", "Measuring what they left", n, total, &old.name);
+            let paths: Vec<PathBuf> = trace::trace(&old, &home).into_iter().filter(|f| f.place != trace::MENTIONS).map(|f| f.path).collect();
+            if !paths.is_empty() {
+                list.push(Gone { size: paths.iter().map(|p| size_of(p)).sum(), places: paths.len(), changed: trace::last_changed(&paths), name: old.name, bundle: old.bundle });
+            }
+        }
+        list.sort_by(|a, b| b.size.cmp(&a.size));
+        Ok(list)
+    }).await
+}
+
+/// Files traced to an app, as rows. `gone` apps are a guess, so nothing starts ticked.
+fn traced(app: &AppHandle, home: &Path, who: &trace::App, gone: bool) -> Vec<Item> {
+    let found = trace::trace(who, home);
+    let total = found.len();
+    found.into_iter().enumerate().map(|(n, f)| {
+        let path = f.path.to_string_lossy().into_owned();
+        tell(app, "leftovers", "Measuring what it left", n, total, &short(&path, home));
+        let sure = f.sure && !gone;
+        Item {
+            name: file_name(&path),
+            group: f.place.into(),
+            size: if f.place == trace::MENTIONS { 0 } else { size_of(&f.path) },
+            advice: if f.place == trace::MENTIONS { "keep" } else if sure || (f.sure && f.place == trace::CACHES) { "safe" } else { "check" },
+            why: f.why,
+            checked: sure,
+            path,
+        }
+    }).collect()
+}
+
+fn scan_gone(app: &AppHandle, home: &Path, bundle: &str, name: &str) -> Out<Vec<Item>> {
+    if !trace::telling(name) && bundle.is_empty() {
+        return Err("That name is too short or too common to search for safely.".into());
+    }
+    let here = trace::installed(home, &spotlight_apps());
+    if let Some(app) = trace::still_here(name, &here) {
+        return Err(format!("{app} is still installed. Uninstall it from the Installed tab."));
+    }
+    let known = known_apps(app).into_iter().find(|a| if bundle.is_empty() { trace::plain(&a.name) == trace::plain(name) } else { a.bundle == bundle });
+    let who = trace::App { path: String::new(), ..known.unwrap_or(trace::App { name: name.into(), bundle: bundle.into(), ..Default::default() }) };
+    Ok(traced(app, home, &who, true))
 }
 
 fn scan_leftovers(app: &AppHandle, home: &Path, bundle: &str, name: &str, at: &str) -> Out<Vec<Item>> {
+    if at.is_empty() {
+        return scan_gone(app, home, bundle, name);
+    }
     let at_path = Path::new(at);
     if at_path.extension().is_none_or(|e| e != "app") || !at_path.is_dir() {
         return Err("That is not an app.".into());
@@ -418,7 +638,7 @@ fn scan_leftovers(app: &AppHandle, home: &Path, bundle: &str, name: &str, at: &s
         let shared = path.contains("/Group Containers/");
         Some(Item {
             name: file_name(&path),
-            group: "Leftover files".into(),
+            group: place_of(&path).into(),
             size: size_of(Path::new(&path)),
             advice: if shared { "check" } else { "safe" },
             why: if shared { "Shared folder. Another app may use it." } else { "Left behind by the app." }.into(),
@@ -426,7 +646,20 @@ fn scan_leftovers(app: &AppHandle, home: &Path, bundle: &str, name: &str, at: &s
             path,
         })
     }));
+    // The engine knows many special cases; the tracer adds what lies outside its folders.
+    let who = trace::App::read(at_path).unwrap_or_else(|| trace::App { name: name.into(), bundle: bundle.into(), path: at.into(), ..Default::default() });
+    let had: Vec<PathBuf> = items.iter().map(|i| PathBuf::from(&i.path)).collect();
+    items.extend(traced(app, home, &who, false).into_iter().filter(|i| !had.iter().any(|h| Path::new(&i.path).starts_with(h) || h.starts_with(&i.path))));
     Ok(items)
+}
+
+/// Which kind of place a file the engine found is in.
+fn place_of(path: &str) -> &'static str {
+    let any = |keys: &[&str]| keys.iter().any(|k| path.contains(k));
+    if any(&["/LaunchAgents/", "/LaunchDaemons/", "/PrivilegedHelperTools/"]) { trace::HELPERS }
+    else if any(&["/Caches/", "/.cache/", "/Logs/", "/var/folders/"]) { trace::CACHES }
+    else if any(&["/Preferences/", "/Saved Application State/", "/.config/"]) { trace::SETTINGS }
+    else { trace::DATA }
 }
 
 #[derive(Deserialize)]
@@ -454,7 +687,9 @@ pub async fn scan(app: AppHandle, kind: String, targets: Option<Vec<Target>>) ->
                     for item in scan_leftovers(&app, &home, &t.bundle, &t.name, &t.path)? {
                         // Two apps can share a folder; it is listed once.
                         if listed.insert(item.path.clone()) {
-                            found.push(Item { group: t.name.clone(), ..item });
+                            // One app is grouped by place, several by app.
+                            let group = if all.len() == 1 || item.group == trace::MENTIONS { item.group.clone() } else { t.name.clone() };
+                            found.push(Item { group, ..item });
                         }
                     }
                 }
@@ -585,11 +820,15 @@ pub async fn remove(app: AppHandle, kind: String, paths: Vec<String>, label: Str
         let mut done = Removed { count: 0, bytes: 0, failed: Vec::new() };
         let mut moved = Vec::new();
         let id = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_millis() as u64;
+        // Something inside a folder that is also going leaves with it.
+        let all: HashSet<PathBuf> = paths.iter().map(PathBuf::from).collect();
+        let paths: Vec<String> = paths.into_iter().filter(|p| !Path::new(p).ancestors().skip(1).any(|a| all.contains(a))).collect();
         let total = paths.len();
         for (n, path) in paths.into_iter().enumerate() {
             tell(&app, &kind, "Moving to the Trash", n, total, &short(&path, &home));
             let at = PathBuf::from(&path);
-            let verdict = if allowed.contains(&at) { safety::check(&at, &home, &never) } else { Err("not in the last scan".into()) };
+            let rule = if kind == "leftovers" { safety::check_traced } else { safety::check };
+            let verdict = if allowed.contains(&at) { rule(&at, &home, &never) } else { Err("not in the last scan".into()) };
             if let Err(reason) = verdict {
                 done.failed.push(Failed { path, reason });
                 continue;
@@ -669,6 +908,70 @@ pub fn open_trash() -> Out<()> {
     output(c).map(drop).map_err(|_| "Cleanflow could not open the Trash. Allow it under System Settings, Privacy & Security, Automation, or open it from the Dock.".into())
 }
 
+/// Snapshots on the disk. Files deleted after one was taken keep using space until it goes.
+#[derive(Serialize)]
+pub struct Snapshot {
+    name: String,
+    /// The app that made it, in words.
+    owner: String,
+}
+
+fn snapshots_in(text: &str) -> Vec<Snapshot> {
+    text.lines()
+        .filter_map(|l| l.trim().trim_start_matches(['|', ' ']).strip_prefix("Name:"))
+        .map(|n| n.trim().to_string())
+        // macOS keeps its own update snapshots, and they hold no deleted files.
+        .filter(|n| !n.is_empty() && !n.starts_with("com.apple.os.update"))
+        .map(|name| {
+            let owner = match name.as_str() {
+                n if n.starts_with("com.apple.TimeMachine") => "Time Machine".to_string(),
+                n if n.starts_with("com.synology.activebackup") => "Synology Active Backup".to_string(),
+                n => n.split('.').nth(1).unwrap_or(n).to_string(),
+            };
+            Snapshot { name, owner }
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn snapshots() -> Out<Vec<Snapshot>> {
+    blocking(|| {
+        let mut c = command("/usr/sbin/diskutil");
+        c.args(["apfs", "listSnapshots", "/System/Volumes/Data"]);
+        Ok(snapshots_in(&output(c)?))
+    }).await
+}
+
+/// An app's own icon as a small PNG, kept in the cache folder so it is only converted once.
+#[tauri::command]
+pub async fn app_icon(app: AppHandle, path: String) -> Out<String> {
+    blocking(move || {
+        let bundle = Path::new(&path);
+        if !path.ends_with(".app") || !bundle.is_absolute() {
+            return Err("not an app".into());
+        }
+        let info = plist::Value::from_file(bundle.join("Contents/Info.plist")).map_err(|e| e.to_string())?;
+        let named = info.as_dictionary().and_then(|d| d.get("CFBundleIconFile")).and_then(|v| v.as_string()).ok_or("no icon")?;
+        let mut icon = bundle.join("Contents/Resources").join(file_name(named));
+        if icon.extension().is_none_or(|e| e != "icns") {
+            icon = PathBuf::from(format!("{}.icns", icon.display()));
+        }
+        let changed = icon.metadata().and_then(|m| m.modified()).map_err(|e| e.to_string())?;
+        let mut hash = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(&(&path, changed), &mut hash);
+        let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("icons");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let png = dir.join(format!("{:x}.png", std::hash::Hasher::finish(&hash)));
+        if !png.is_file() {
+            let mut c = command("/usr/bin/sips");
+            c.args(["-s", "format", "png", "-Z", "72"]).arg(&icon).arg("--out").arg(&png);
+            output(c)?;
+        }
+        let bytes = std::fs::read(&png).map_err(|e| e.to_string())?;
+        Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+    }).await
+}
+
 #[tauri::command]
 pub async fn apps(app: AppHandle) -> Out<String> {
     looking("apps", move || {
@@ -677,7 +980,9 @@ pub async fn apps(app: AppHandle) -> Out<String> {
         let script = [root.join("bin/uninstall.sh"), root.join("../../bin/uninstall.sh")];
         let script = script.iter().find(|p| p.is_file()).ok_or("The engine is missing.")?;
         c.arg(script).arg("--list");
-        output(c)
+        let list = output(c)?;
+        remember(&app, &trace::installed(&home()?, ""));
+        Ok(list)
     }).await
 }
 
@@ -755,19 +1060,27 @@ pub async fn set_startup(label: String, on: bool) -> Out<()> {
     }).await
 }
 
+/// The only engine tasks offered: they look and report, or clear a picture cache macOS makes again.
+/// The rest change settings, edit macOS databases or delete files for good, so they stay out.
+const TASKS: &[(&str, &str, &str)] = &[
+    ("login_items_audit", "Check login items", "Looks for apps set to open at login that are no longer on this Mac. It only reports; you turn them off in System Settings."),
+    ("launch_agents_cleanup", "Check background helpers", "Looks for background helpers whose program is gone. It only reports; nothing is changed."),
+    ("cache_refresh", "Refresh Finder previews", "Clears the stored Quick Look previews and icons in your home folder. macOS makes them again. This can fix wrong icons."),
+];
+
 #[tauri::command]
 pub async fn optimize_list(app: AppHandle) -> Out<Vec<(String, String, String)>> {
     blocking(move || {
         let text = adapter(&app, &["optimize-list"])?;
-        Ok(rows(&text).filter(|r| r.len() >= 3).map(|r| (r[0].into(), r[1].into(), r[2].into())).collect())
+        let there: Vec<&str> = rows(&text).filter_map(|r| r.first().copied()).collect();
+        Ok(TASKS.iter().filter(|t| there.contains(&t.0)).map(|t| (t.0.into(), t.1.into(), t.2.into())).collect())
     }).await
 }
 
 #[tauri::command]
 pub async fn optimize_run(app: AppHandle, action: String) -> Out<String> {
     blocking(move || {
-        let list = adapter(&app, &["optimize-list"])?;
-        if !rows(&list).any(|r| r.first() == Some(&action.as_str())) {
+        if !TASKS.iter().any(|t| t.0 == action) {
             return Err("Unknown task.".into());
         }
         adapter(&app, &["optimize-run", &action, "run"])
@@ -775,61 +1088,10 @@ pub async fn optimize_run(app: AppHandle, action: String) -> Out<String> {
 }
 
 #[tauri::command]
-pub async fn slim_scan(app: AppHandle) -> Out<Vec<Item>> {
-    looking("slim", move || {
-        let text = adapter(&app, &["slim-scan"])?;
-        let items: Vec<Item> = rows(&text).filter(|r| r.len() >= 2).map(|r| Item {
-            name: file_name(r[0]).trim_end_matches(".app").into(),
-            group: "Apps with Intel code".into(),
-            size: r[1].parse().unwrap_or(0),
-            advice: "check",
-            why: "The original goes to the Trash.".into(),
-            checked: false,
-            path: r[0].into(),
-        }).collect();
-        if jobs::stopped() {
-            return Ok(Vec::new());
-        }
-        let set = items.iter().map(|i| PathBuf::from(&i.path)).collect();
-        app.state::<Seen>().0.lock().unwrap().insert("slim".into(), (Instant::now(), set));
-        Ok(items)
-    }).await
-}
-
-#[tauri::command]
-pub async fn slim_run(app: AppHandle, paths: Vec<String>) -> Out<String> {
-    blocking(move || {
-        let ok = app.state::<Seen>().0.lock().unwrap().get("slim")
-            .is_some_and(|(at, set)| at.elapsed() < FRESH && paths.iter().all(|p| set.contains(Path::new(p))));
-        if !ok {
-            return Err("Scan again first.".into());
-        }
-        let mut args = vec!["slim-run"];
-        args.extend(paths.iter().map(String::as_str));
-        let mut c = command("/bin/bash");
-        c.arg(engine(&app)?.join("adapter.sh")).args(&args);
-        let (mut n, total) = (0, paths.len());
-        tell(&app, "slim", "Slimming", n, total, "");
-        let text = stream(c, |raw| {
-            let text = plain(raw);
-            if let Some(row) = text.strip_prefix("CF\t") {
-                n += 1;
-                tell(&app, "slim", "Slimming", n, total, row.split('\t').nth(1).unwrap_or(""));
-            } else if !text.is_empty() {
-                tell(&app, "slim", "Slimming", n, total, &text);
-            }
-        })?;
-        let done = rows(&text).filter(|r| r.first() == Some(&"ok")).count();
-        let failed: Vec<String> = rows(&text).filter(|r| r.first() == Some(&"failed") && r.len() >= 3)
-            .map(|r| format!("{}: {}", file_name(r[1]), r[2])).collect();
-        Ok(format!("Slimmed {done}. {}", failed.join("; ")))
-    }).await
-}
-
-#[tauri::command]
 pub async fn analyze(app: AppHandle, path: Option<String>) -> Out<String> {
     looking("analyze", move || {
         let home = home()?;
+        let never = never_of(&settings_of(&app)?, &home);
         let at = path.map(PathBuf::from).unwrap_or_else(|| home.clone());
         if !at.is_absolute() || !at.is_dir() {
             return Err("That folder is not there.".into());
@@ -839,9 +1101,18 @@ pub async fn analyze(app: AppHandle, path: Option<String>) -> Out<String> {
         c.arg("--json").arg(&at);
         let text = output(c)?;
         // Anything listed here may be chosen for the Trash, subject to the same checks.
-        let listed: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-        let set = listed["entries"].as_array().into_iter().flatten()
-            .filter_map(|e| e["path"].as_str().map(PathBuf::from)).collect();
+        let mut listed: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let mut set = HashSet::new();
+        for e in listed["entries"].as_array_mut().into_iter().flatten() {
+            let Some(path) = e["path"].as_str().map(PathBuf::from) else { continue };
+            // The map shows where space goes, so these stay listed, without a Trash button.
+            if safety::refusal(&path, &home, &never).is_some() {
+                e["stays"] = true.into();
+            } else {
+                set.insert(path);
+            }
+        }
+        let text = listed.to_string();
         if jobs::stopped() {
             return Ok(text);
         }
@@ -951,6 +1222,38 @@ mod tests {
         let all = super::stream(c, |l| seen.push(super::plain(l))).unwrap();
         assert_eq!(seen, ["> One", "row", "last"]);
         assert!(all.ends_with("row\nlast"));
+    }
+
+    #[test]
+    fn names_who_holds_deleted_files() {
+        let text = "Snapshots for disk3s1 (2 found)\n|\n+-- BC88\n|   Name:        com.synology.activebackup.EM1\n|   Purgeable:   Yes\n+-- AA\n    Name:        com.apple.os.update-DEAD\n    XID: 1\n";
+        let found = super::snapshots_in(text);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].owner, "Synology Active Backup");
+    }
+
+    #[test]
+    fn unknown_caches_are_found_but_not_apples() {
+        let home = std::env::temp_dir().join(format!("cf-caches-{}", std::process::id()));
+        for name in ["dev.some.app", "Known", "com.apple.HomeKit", "CloudKit", "tiny"] {
+            let dir = home.join("Library/Caches").join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("x"), vec![1u8; if name == "tiny" { 10 } else { 6_000_000 }]).unwrap();
+        }
+        let known = [home.join("Library/Caches/Known/x").to_string_lossy().into_owned()];
+        let found = super::other_caches(&home, &known);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].0.ends_with("dev.some.app"));
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_cache_names_its_app() {
+        assert_eq!(super::owner("/Users/a/Library/Caches/com.spotify.client/Data"), Some("com.spotify.client"));
+        assert_eq!(super::owner("/Users/a/Library/Containers/com.apple.geod/Data/tmp/x"), Some("com.apple.geod"));
+        assert_eq!(super::owner("/Users/a/Library/Caches/Figma"), None);
+        assert_eq!(super::owner("/Users/a/.npm/_logs/x"), None);
+        assert_eq!(super::open_app("nobody.has.this.id"), None);
     }
 
     #[test]

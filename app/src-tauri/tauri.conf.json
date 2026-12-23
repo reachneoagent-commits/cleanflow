@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Cleanflow",
-  "version": "0.8.2",
+  "version": "0.9.0",
   "identifier": "io.github.reachneoagent-commits.cleanflow",
   "build": {
     "frontendDist": "../dist",
@@ -26,7 +26,7 @@
         "label": "panel",
         "title": "Cleanflow",
         "width": 400,
-        "height": 680,
+        "height": 590,
         "visible": false,
         "decorations": false,
         "transparent": true,
@@ -37,7 +37,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
     },
     "macOSPrivateApi": true
   },

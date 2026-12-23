@@ -5,7 +5,7 @@ Fork of tw93/Mole (remote `upstream`, built on the tag in `rebrand/upstream.json
 - Our code: `app/`, `rebrand/`, `.github/workflows/cleanflow-*.yml`, this file.
 - Upstream files are changed only by `rebrand/apply.py`.
 - `app/engine/adapter.sh` sources upstream libraries. `app/scripts/check-adapter.sh` says whether a merge broke it.
-- The app removes files itself, to the Trash, after checks in `app/src-tauri/src/safety.rs`. The engine only ever scans with `--dry-run`, except `optimize` and `slim`.
+- The app removes files itself, to the Trash, after checks in `app/src-tauri/src/safety.rs`. The engine only ever scans with `--dry-run`, except the three `optimize` tasks listed in `TASKS` (`tools.rs`).
 
 ## Build
 
