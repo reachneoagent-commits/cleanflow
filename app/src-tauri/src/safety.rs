@@ -17,6 +17,50 @@ const CONTAINERS: &[&str] = &[
     "Library/HTTPStorages", "Library/Application Scripts", "Library/Saved Application State", "Library/WebKit",
 ];
 
+/// Download caches whose git copies are made and managed by the tool itself, never by a person.
+/// Only these exact folders skip the check for unsaved project work.
+const TOOL_CACHES: &[&str] = &[".cargo/git", ".cache/uv", ".hermes/cache/uv"];
+
+/// Folders in ~/Library where macOS and its own apps keep settings, accounts and databases.
+const SYSTEM: &[&str] = &[
+    "accounts", "appleaccount", "assistant", "autosave information", "biome", "calendars", "contacts", "cookies", "coredata",
+    "corefollowup", "daemon containers", "donotdisturb", "duetexpertcenter", "favorites", "fonts", "homekit", "identityservices",
+    "intelligenceplatform", "keyboard", "keyboardservices", "metadata", "passes", "personalizationportrait", "photos",
+    "reminders", "safari", "sharing", "shortcuts", "sms", "spelling", "stickers", "suggestions", "trial", "weather",
+];
+/// Places in ~/Library where an entry named for Apple is macOS data, not something an app left.
+const APPLE_KEEPS: &[&str] = &["application support", "containers", "group containers", "preferences", "launchagents", "application scripts", "webkit", "httpstorages"];
+
+/// Whether `low`, a lower-case path below home, is macOS's own data. Temporary files and caches inside may go.
+fn system_data(low: &str) -> bool {
+    let parts: Vec<&str> = low.split('/').collect();
+    let ["library", place, rest @ ..] = &parts[..] else { return false };
+    if SYSTEM.contains(place) {
+        return true;
+    }
+    let Some(name) = rest.first() else { return false };
+    // Xcode and its tools are ordinary apps that people do remove.
+    let apple = (name.starts_with("com.apple.") && !name.starts_with("com.apple.dt.")) || name.starts_with("group.com.apple.") || name.contains(".com.apple.")
+        || matches!(*name, "addressbook" | "callhistorydb" | "clouddocs" | "knowledge" | "icloud" | "mobilesync" | "fileprovider" | "byhost" | ".globalpreferences.plist");
+    let temporary = *place == "containers" && matches!(rest[1..], ["data", "tmp", _, ..] | ["data", "library", "caches", _, ..]);
+    APPLE_KEEPS.contains(place) && apple && !temporary
+}
+
+/// Whether a path is somewhere macOS and developer tools expect to lose files: a cache, a log or a temporary folder.
+/// Only these can be called safe. Anything else has to be looked at first.
+pub fn disposable(path: &Path, home: &Path) -> bool {
+    let Ok(rest) = path.strip_prefix(home) else { return false };
+    let low = rest.to_string_lossy().to_lowercase();
+    const INSIDE: &[&str] = &[
+        "library/caches/", "library/logs/", ".cache/uv", ".cache/puppeteer/", ".cache/yt-dlp/", ".cache/youtube-dl/", ".npm/_cacache", ".npm/_logs/", ".npm/_npx", ".npm/_prebuilds/", ".android/cache/",
+        ".dartserver/.analysis-driver/", ".bun/install/cache", ".hermes/cache/", ".omlx/cache",
+    ];
+    const NAMED: &[&str] = &["__pycache__", "gpucache", "graphitedawncache", "dawngraphitecache", "dawnwebgpucache", "component_crx_cache", "code cache", "shadercache", "grshadercache"];
+    INSIDE.iter().any(|i| low.starts_with(i) && low.len() >= i.len())
+        || low.split('/').any(|n| NAMED.contains(&n))
+        || matches!(low.split('/').collect::<Vec<_>>()[..], ["library", "containers", _, "data", "tmp", _, ..] | ["library", "containers", _, "data", "library", "caches" | "logs", _, ..])
+}
+
 /// Why a path must stay, or `None` when it may go to the Trash.
 /// `never` holds the user's own "never clean" folders as absolute paths.
 pub fn refusal(path: &Path, home: &Path, never: &[PathBuf]) -> Option<&'static str> {
@@ -42,11 +86,16 @@ pub fn refusal(path: &Path, home: &Path, never: &[PathBuf]) -> Option<&'static s
     }
     if let Ok(rest) = target.strip_prefix(low(home)) {
         // Home itself, ~/Documents, ~/Library and the like.
-        if rest.components().count() < 2 {
+        // Any other folder there, such as one an app made, may go when it was picked by name.
+        let first = rest.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default();
+        if rest.components().count() < 2 && (first.is_empty() || first.starts_with('.') || crate::trace::home_folder(&first)) {
             return Some("a main folder");
         }
         if CONTAINERS.iter().any(|c| rest == Path::new(&c.to_lowercase())) {
             return Some("a main folder");
+        }
+        if system_data(&rest.to_string_lossy()) {
+            return Some("macOS uses it");
         }
         return None;
     }
@@ -59,19 +108,57 @@ pub fn refusal(path: &Path, home: &Path, never: &[PathBuf]) -> Option<&'static s
 
 /// The same check, after following links in the parent so a shortcut cannot lead somewhere else.
 pub fn check(path: &Path, home: &Path, never: &[PathBuf]) -> Result<(), String> {
-    if let Some(why) = refusal(path, home, never) {
+    let real = place(path, home, never, refusal)?;
+    let tools = home.canonicalize().is_ok_and(|h| TOOL_CACHES.iter().any(|c| real == h.join(c)));
+    if !tools && holds_unsaved_work(&real, home) {
+        return Err("holds project work that is not committed and pushed".into());
+    }
+    Ok(())
+}
+
+/// For files traced to an app being uninstalled. Some places closed to every other screen open up:
+/// the app's own hidden folder in home, its folder in ~/.config, and skills it marked as its own.
+/// Project copies inside do not block it; the screen names them and leaves the item unticked.
+pub fn check_traced(path: &Path, home: &Path, never: &[PathBuf]) -> Result<(), String> {
+    place(path, home, never, traced_refusal).map(drop)
+}
+
+fn traced_refusal(path: &Path, home: &Path, never: &[PathBuf]) -> Option<&'static str> {
+    let why = refusal(path, home, never)?;
+    let Ok(rest) = path.strip_prefix(home) else { return Some(why) };
+    let parts: Vec<String> = rest.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect();
+    let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+    let open = match parts[..] {
+        [one] => one.starts_with('.') && !crate::trace::home_folder(one) && !PROTECTED.contains(&one),
+        [".config", _] => true,
+        [_, "skills", _] => crate::trace::managed_by(path).is_some(),
+        _ => false,
+    };
+    // The person's own "never clean" list always wins.
+    let low = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    let listed = never.iter().any(|n| low(path).starts_with(low(n)) || low(n).starts_with(low(path)));
+    if open && !listed { None } else { Some(why) }
+}
+
+type Rule = fn(&Path, &Path, &[PathBuf]) -> Option<&'static str>;
+
+/// Applies `rule` to the path as given and as it really is, and returns the real one.
+fn place(path: &Path, home: &Path, never: &[PathBuf], rule: Rule) -> Result<PathBuf, String> {
+    if let Some(why) = rule(path, home, never) {
         return Err(why.into());
     }
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else { return Err("not a plain path".into()) };
     let real = parent.canonicalize().map_err(|_| "no longer there".to_string())?.join(name);
-    if let Some(why) = refusal(&real, home, never) {
+    if let Some(why) = rule(&real, home, never) {
         return Err(why.into());
     }
     path.symlink_metadata().map_err(|_| "no longer there".to_string())?;
-    if holds_unsaved_work(&real, home) {
-        return Err("holds project work that is not committed and pushed".into());
-    }
-    Ok(())
+    Ok(real)
+}
+
+/// Project copies inside `path` with changes or commits that exist nowhere else.
+pub fn unsaved_within(path: &Path) -> Vec<PathBuf> {
+    repos_within(path, 4).into_iter().filter(|r| unsaved(r)).collect()
 }
 
 /// Whether removing `path` would lose git work. Files a project ignores (build folders and
@@ -149,9 +236,81 @@ mod tests {
         ] {
             assert!(refusal(Path::new(bad), home, &mine).is_some(), "{bad} should be kept");
         }
-        for ok in ["/Users/a/Library/Caches/thing", "/Users/a/Downloads/x.dmg", "/Users/a/code/app/node_modules", "/Applications/Zoom.app"] {
+        for ok in ["/Users/a/pinokio", "/Users/a/Library/Caches/thing", "/Users/a/Downloads/x.dmg", "/Users/a/code/app/node_modules", "/Applications/Zoom.app"] {
             assert_eq!(refusal(Path::new(ok), home, &mine), None, "{ok}");
         }
+    }
+
+    #[test]
+    fn what_macos_needs_always_stays() {
+        let home = Path::new("/Users/a");
+        for bad in ["Preferences/com.apple.dock.plist", "Preferences/.GlobalPreferences.plist", "Preferences/ByHost/x.plist", "Application Support/com.apple.TCC", "Application Support/com.apple.TCC/TCC.db",
+                    "Application Support/AddressBook", "Application Support/MobileSync/Backup/x", "Containers/com.apple.Notes", "Containers/com.apple.Notes/Data/Library/Notes/n",
+                    "Containers/com.apple.Safari/Data/tmp", "Group Containers/group.com.apple.notes", "Group Containers/ABC.com.apple.x", "Calendars/x", "Accounts/Accounts4.sqlite",
+                    "Cookies/x", "Safari/Bookmarks.plist", "Fonts/mine.ttf", "Photos/x", "LaunchAgents/com.apple.x.plist"] {
+            let p = home.join("Library").join(bad);
+            assert!(refusal(&p, home, &[]).is_some(), "{bad} must stay");
+            assert!(traced_refusal(&p, home, &[]).is_some(), "{bad} must stay in an uninstall");
+        }
+        for bad in ["/System/Library/x", "/Library/Apple/x", "/private/var/db/x", "/usr/bin/x", "/Library/Extensions/x.kext", "/Applications/A.app/Contents/x"] {
+            assert!(refusal(Path::new(bad), home, &[]).is_some(), "{bad} must stay");
+        }
+        for ok in ["Containers/com.apple.geod/Data/tmp/x", "Containers/com.apple.x/Data/Library/Caches/y", "Caches/com.apple.helpd/x", "Preferences/com.zoom.plist", "Application Support/Pinokio"] {
+            assert_eq!(refusal(&home.join("Library").join(ok), home, &[]), None, "{ok}");
+        }
+    }
+
+    #[test]
+    fn only_known_throwaway_places_count_as_safe() {
+        let home = Path::new("/Users/a");
+        for no in ["Library/Preferences/com.zoom.plist", "Library/Application Support/Figma/data", "Documents/x", "code/app/src", "Library/Containers/com.zoom/Data/Documents/x",
+                   "Library/Caches", ".cachet/x", ".npm/other", "Library/Containers/com.zoom/Data/tmp", ".cache/codex-runtimes/x", ".cache/huggingface/hub", ".cache/opencode/bin"] {
+            assert!(!disposable(&home.join(no), home), "{no}");
+        }
+        assert!(!disposable(Path::new("/Library/Caches/x"), home));
+        for yes in ["Library/Caches/x", "Library/Logs/x", ".npm/_cacache", "Applio/rvc/__pycache__", "Library/Containers/com.zoom/Data/tmp/x", ".dartServer/.analysis-driver/a"] {
+            assert!(disposable(&home.join(yes), home), "{yes}");
+        }
+    }
+
+    #[test]
+    fn an_uninstall_reaches_only_the_apps_own_places() {
+        let home = std::env::temp_dir().canonicalize().unwrap().join(format!("cf-traced-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for rel in [".pinokio/x", "pinokio/x", ".config/pinokio/x", ".claude/skills/gepeto/SKILL.md", ".claude/skills/mine/SKILL.md",
+                    ".claude/history", ".ssh/id", ".local/x", ".docker/x", "Documents/x", "Library/Mail/x", "ReachNeoVault/x"] {
+            let p = home.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "x").unwrap();
+        }
+        std::fs::write(home.join(".claude/skills/gepeto/.pinokio-managed.json"), r#"{"manager":"pinokio"}"#).unwrap();
+        let ok = |rel: &str| check_traced(&home.join(rel), &home, &[]).is_ok();
+        for rel in [".pinokio", "pinokio", ".config/pinokio", ".claude/skills/gepeto"] {
+            assert!(ok(rel), "{rel} may go");
+            assert!(check_traced(&home.join(rel), &home, &[home.join(rel)]).is_err(), "{rel} is on the never list");
+        }
+        assert!(check(&home.join(".pinokio"), &home, &[]).is_err());
+        for rel in [".claude", ".claude/skills", ".claude/skills/mine", ".claude/history", ".ssh", ".ssh/id", ".config", ".local", ".docker",
+                    "Documents", "Library", "Library/Mail", "ReachNeoVault"] {
+            assert!(!ok(rel), "{rel} must stay");
+        }
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_tools_own_git_copies_do_not_hold_its_cache() {
+        let home = std::env::temp_dir().canonicalize().unwrap().join(format!("cf-cache-{}", std::process::id()));
+        for rel in [".cache/uv", ".cache/mine", ".cache/uv/git"] {
+            let repo = home.join(rel).join("copy");
+            std::fs::create_dir_all(&repo).unwrap();
+            assert!(git(&repo, &["init", "-q"]).is_some());
+            std::fs::write(repo.join("new"), "x").unwrap();
+        }
+        assert!(check(&home.join(".cache/uv"), &home, &[]).is_ok());
+        assert!(check(&home.join(".cache/uv"), &home, &[home.join(".cache/uv")]).is_err(), "the never list wins");
+        assert!(check(&home.join(".cache/uv/git"), &home, &[]).is_err());
+        assert!(check(&home.join(".cache/mine"), &home, &[]).is_err());
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

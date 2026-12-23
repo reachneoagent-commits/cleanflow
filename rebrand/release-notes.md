@@ -1,3 +1,11 @@
+0.9.0: A new look and a safer Cleanflow.
+
+- **Smart scan**: one scan covers caches, developer tools, AI models, old projects, installers and deleted apps. Each area lights up while it is being checked, and you can stop at any time.
+- **Uninstall finds more**: an app's settings, caches, logs, helpers and data are listed together, and you review them before anything goes. Files left by apps you already deleted can be found too.
+- **Safer**: macOS settings, accounts, passwords, Mail, Messages, Photos, Safari and iPhone backups can't be removed, and protected files no longer appear in cleanup lists. In a cleanup, only known caches, logs and temporary files start ticked. Caches of open apps are left alone.
+- **Optimize** now has three gentle tasks only. **Slim apps** is gone, because it changed the apps themselves.
+- **New menu bar panel**: disk, memory, battery, processor, network and graphics at a glance.
+
 0.8.2: Scan my Mac on Overview now starts the scan straight away. Every scan and list can be cancelled. Open Trash opens the real Trash (macOS may ask once to let Cleanflow control Finder). Success notes are green and problems are red, with icons.
 
 0.8.1: Uninstall now quits an open app for you, including widget processes that made it say "Quit the app first" when the app was already closed. Success notes no longer cover buttons.
@@ -20,9 +28,8 @@
 
 0.2.1: Cleanflow now refuses to remove project work that is not committed and pushed, and says correctly how to undo Slim apps.
 
-Every menu item now works: Clean, Apps, Optimize, Analyze, Project junk, Installers, Slim apps, Dev & AI, Status, Settings and History.
+Good to know:
 
-- Starts in **Practice mode**: nothing changes until you turn it off in Settings.
-- Removals go to the Trash and can be put back from History.
+- Removals go to the Trash and can be put back from History until you empty it. App updates and Optimize's preview refresh do not use the Trash.
 - macOS asks before Cleanflow can read folders such as Downloads. Allow it, or those scans wait.
 - Not Apple-signed: on first launch, allow it in System Settings → Privacy & Security.

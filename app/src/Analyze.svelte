@@ -2,6 +2,8 @@
   import { untrack } from 'svelte';
   import Segmented from './Segmented.svelte';
   import { invoke } from '@tauri-apps/api/core';
+  import Stage from './Stage.svelte';
+  import { ART } from './art.js';
   import Ring from './Ring.svelte';
   import Busy from './Busy.svelte';
   import Confirm from './Confirm.svelte';
@@ -51,7 +53,7 @@
     const item = asking;
     asking = null;
     try {
-      const r = await invoke('remove', { kind: 'analyze', paths: [item.path], label: 'Analyze' });
+      const r = await invoke('remove', { kind: 'analyze', paths: [item.path], label: 'Disk map' });
       if (r.failed.length) error = `${item.name}: ${r.failed[0].reason}`;
       else {
         finished({ title: 'Moved to the Trash', detail: `${item.name} (${bytes(item.size)}) is in the Trash.`, trash: true, stay: true });
@@ -65,7 +67,7 @@
 </script>
 
 <div class="head">
-  <div><h1>Analyze</h1><div class="lead">{data ? data.path : 'See what is using your disk.'}</div></div>
+  {#if data && !busy}<img class="mini" src={ART.analyze} alt="" /><div class="grow"><h1>Disk map</h1><div class="lead">{data.path}</div></div>{/if}
   <div class="actions">
     {#if data}
       <Segmented label="Chart" value={view} options={[['rings', 'Rings'], ['blocks', 'Blocks']]} onchange={(v) => (view = v)} />
@@ -78,7 +80,7 @@
   {#if busy}
     <Busy task="analyze" text="Measuring folders…" sub="Large folders can take a minute." {cancel} />
   {:else if !data}
-    <div class="center"><h2>Look at your home folder</h2><div class="sub">Scanning only looks.</div><button class="btn primary" onclick={() => load(null)}>Start scan</button></div>
+    <Stage art="analyze" title="Disk map" text="See which folders use the most space, starting with your home folder." button="Scan" onclick={() => load(null)} />
   {:else}
     <div class="split">
       <div class="card chart-side">
@@ -102,7 +104,7 @@
             <span class="num">{bytes(e.size)}</span>
             <button class="btn sm" aria-label={`Explain ${e.name}`} onclick={() => (explaining = { name: e.name, path: e.path, group: e.is_dir ? 'Folder' : 'File', size: bytes(e.size), advice: 'none', why: '' })}>Explain</button>
             <button class="btn sm" aria-label={`Show ${e.name} in Finder`} onclick={() => invoke('reveal', { path: e.path }).catch((x) => (error = String(x)))}>Show</button>
-            <button class="btn sm" aria-label={`Move ${e.name} to the Trash`} onclick={() => (asking = e)}>Trash</button>
+            {#if e.stays}<span class="sub stays">Protected</span>{:else}<button class="btn sm" aria-label={`Move ${e.name} to the Trash`} onclick={() => (asking = e)}>Trash</button>{/if}
           </div>
         {/each}
       </div>

@@ -6,6 +6,7 @@ mod jobs;
 mod meter;
 mod safety;
 mod tools;
+mod trace;
 
 use std::collections::HashMap;
 use std::process::Command;
@@ -157,8 +158,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             status, top_apps, open_main, meter::readings,
             tools::settings_get, tools::settings_set, tools::scan, tools::remove, tools::history, tools::put_back,
-            tools::reveal, tools::open_trash, tools::apps, tools::updates, tools::update_app, tools::startup,
-            tools::set_startup, tools::optimize_list, tools::optimize_run, tools::slim_scan, tools::slim_run,
+            tools::reveal, tools::open_trash, tools::apps, tools::app_icon, tools::snapshots, tools::removed_apps, tools::updates, tools::update_app, tools::startup,
+            tools::set_startup, tools::optimize_list, tools::optimize_run,
             tools::analyze, tools::machine, tools::quit_app, jobs::cancel,
             ai::ai_get, ai::ai_set, ai::ai_key, ai::ai_models, ai::ai_explain
         ])

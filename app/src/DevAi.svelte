@@ -1,4 +1,5 @@
 <script>
+  import { ART } from './art.js';
   import { invoke } from '@tauri-apps/api/core';
   import Picker from './Picker.svelte';
   import Busy from './Busy.svelte';
@@ -28,10 +29,10 @@
 {/snippet}
 
 {#if tab === 'storage'}
-  <Picker id="devai" title="Dev & AI" {tabs} intro="Caches and large stores kept by developer and AI tools. Nothing changes by itself." scanning="Measuring folders…" />
+  <Picker id="devai" title="Developer and AI" {tabs} intro="Caches and large stores kept by developer and AI tools. Nothing changes by itself." scanning="Measuring folders…" />
 {:else}
   <div class="head">
-    <div><h1>Dev & AI</h1><div class="lead">What developer and AI tools are doing on this Mac. Looking only.</div></div>
+    <img class="mini" src={ART.devai} alt="" /><div class="grow"><h1>Developer and AI</h1><div class="lead">What developer and AI tools are doing on this Mac. Looking only.</div></div>
     {@render tabs()}
   </div>
   <div class="content">

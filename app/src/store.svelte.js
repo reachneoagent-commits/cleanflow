@@ -11,7 +11,7 @@ export async function saveSettings(change) {
 
 // Every screen's slot is made up front: creating one while drawing would stop Svelte.
 const empty = () => ({ items: null, busy: false, error: '', note: '', failed: [], cat: '' });
-const scans = $state(Object.fromEntries(['clean', 'purge', 'installers', 'devai', 'leftovers', 'slim'].map((k) => [k, empty()])));
+const scans = $state(Object.fromEntries(['clean', 'purge', 'installers', 'devai', 'leftovers'].map((k) => [k, empty()])));
 export const scanOf = (key) => scans[key];
 export async function runScan(key, command, args) {
   const s = scanOf(key);

@@ -2,6 +2,7 @@
   // Every wait: what is happening, how far along when that is known, and for how long.
   import { progress } from './progress.svelte.js';
   // `cancel` is only given for looks, never while something is being changed.
+  import { ART } from './art.js';
   let { text, sub = 'Looking only. Nothing is removed.', task = '', cancel = null } = $props();
 
   const mounted = Date.now();
@@ -18,6 +19,7 @@
 
 <div class="center">
   <div class="wait">
+    {#if ART[task]}<img class="float" src={ART[task]} alt="" />{/if}
     <h2 role="status">{text}</h2>
     <div class="meter" class:moving={pct === null} role="progressbar" aria-label={text} aria-valuemin="0" aria-valuemax="100" aria-valuenow={pct}>
       <i style={pct === null ? '' : `width:${pct}%`}></i>

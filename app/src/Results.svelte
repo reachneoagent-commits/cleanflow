@@ -2,6 +2,7 @@
   import { Dialog } from 'bits-ui';
   import { invoke } from '@tauri-apps/api/core';
   import { results, dismiss } from './results.svelte.js';
+  import { ART } from './art.js';
   let { home } = $props();
 
   let left = $state(60);
@@ -31,14 +32,14 @@
   <Dialog.Root bind:open={() => true, (open) => open || close()}>
     <div class="modal">
       <Dialog.Content class="card result">
-        <div class="mark" class:bad={last.bad}>{@render icon(last.bad)}</div>
+        {#if last.bad}<div class="mark bad">{@render icon(true)}</div>{:else}<img class="won" src={ART.done} alt="" />{/if}
         <Dialog.Title level={2} class="ask">{last.title}</Dialog.Title>
         <Dialog.Description class="sub">{last.detail}</Dialog.Description>
         {#if last.failed.length}
           <div class="advice bad scroll">{#each last.failed as f}<div>{f.path}: {f.reason}</div>{/each}</div>
         {/if}
         {#if trouble}<div class="advice bad" role="alert">{trouble}</div>{/if}
-        <div class="sub">{last.stay ? 'This closes' : 'Returns to Overview'} in {left} seconds.</div>
+        <div class="sub">{last.stay ? 'This closes' : 'Returns to Smart scan'} in {left} seconds.</div>
         <div class="actions">
           {#if last.trash}<button class="btn" onclick={openTrash}>Open Trash</button>{/if}
           <Dialog.Close class="btn primary">Done</Dialog.Close>

@@ -44,34 +44,6 @@ case "$cmd" in
         source "$ROOT/lib/core/common.sh"
         find_app_files "$1" "$2" | while IFS= read -r p; do [[ -z "$p" ]] || row CF "$p"; done
         ;;
-    slim-scan | slim-run) # slim-run: app paths to slim
-        export MOLE_TEST_MODE=1
-        [[ "$cmd" == slim-scan ]] && export MOLE_DRY_RUN=1
-        source "$ROOT/bin/slim.sh"
-        unset MOLE_TEST_MODE
-        slim_preflight
-        collect_slim_candidates || exit 0
-        if [[ "$cmd" == slim-scan ]]; then
-            for ((i = 0; i < ${#SLIM_APP_PATHS[@]}; i++)); do
-                row CF "${SLIM_APP_PATHS[i]}" "${SLIM_APP_BYTES[i]}"
-            done
-            exit 0
-        fi
-        slim_start_operation_session
-        for ((i = 0; i < ${#SLIM_APP_PATHS[@]}; i++)); do
-            for wanted in "$@"; do
-                [[ "$wanted" == "${SLIM_APP_PATHS[i]}" ]] || continue
-                before=$total_slimmed
-                slim_one_app "$i" || true
-                if [[ $total_slimmed -gt $before ]]; then
-                    row CF ok "${SLIM_APP_PATHS[i]}"
-                else
-                    row CF failed "${SLIM_APP_PATHS[i]}" "${SLIM_FAILED_REASONS[${#SLIM_FAILED_REASONS[@]} - 1]:-not changed}"
-                fi
-            done
-        done
-        slim_end_operation_session
-        ;;
     optimize-list)
         source "$ROOT/lib/core/common.sh"
         source "$ROOT/lib/optimize/catalog.sh"

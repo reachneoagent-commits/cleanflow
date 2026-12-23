@@ -1,4 +1,5 @@
 <script>
+  import { ART } from './art.js';
   import { invoke } from '@tauri-apps/api/core';
   import Confirm from './Confirm.svelte';
   import Check from './Check.svelte';
@@ -41,7 +42,7 @@
   }
 </script>
 
-<div class="head"><div><h1>Optimize</h1><div class="lead">Maintenance from the engine. Pick what to run.</div></div></div>
+<div class="head"><img class="mini" src={ART.optimize} alt="" /><div class="grow"><h1>Optimize</h1><div class="lead">A few safe checks. Pick what to run.</div></div></div>
 <div class="content">
   {#if error}<div class="advice" role="alert">{error}</div>{/if}
   <div class="split">
@@ -57,7 +58,6 @@
       {#if current}
         <h2>{current.name}</h2>
         <p>{current.what}</p>
-        <p class="sub">Tasks that need your Mac password are skipped.</p>
         {#if current.result}<pre>{current.result}</pre>{/if}
       {/if}
     </div>
@@ -67,12 +67,12 @@
   <div class="grow">
     <b>{running ? `Running ${step} of ${picked.length}: ${current?.name}` : `${picked.length} selected`}</b>
     {#if running}<div class="meter" role="progressbar" aria-label="Running tasks" aria-valuemin="0" aria-valuemax={picked.length} aria-valuenow={step - 1}><i style="width:{((step - 1) / picked.length) * 100}%"></i></div>{/if}
-    <div class="sub">Some tasks cannot be undone.</div>
+    <div class="sub">None of these touch your files, settings or apps.</div>
   </div>
   <button class="btn primary" disabled={!picked.length || running} onclick={() => (asking = true)}>{running ? 'Running…' : 'Run selected'}</button>
 </div>
 {#if asking}
   <Confirm title={`Run ${picked.length} ${picked.length === 1 ? 'task' : 'tasks'}?`}
-    body={`${picked.map((t) => t.name).join(', ')}. Some tasks delete old state or settings files for good. These do not go to the Trash.`}
+    body={`${picked.map((t) => t.name).join(', ')}. None of these touch your files, settings or apps.`}
     yes="Run" ok={go} cancel={() => (asking = false)} />
 {/if}
