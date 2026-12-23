@@ -951,26 +951,27 @@ pub struct Bin {
     items: Vec<Binned>,
     /// macOS lets Cleanflow into the Trash, so sizes are exact and single things can be deleted.
     open: bool,
+    /// Everything in the Trash is listed, not only what Cleanflow moved there.
+    all: bool,
 }
 
 const NO_FINDER: &str = "Cleanflow could not reach the Trash. Allow it to control Finder under System Settings, Privacy & Security, Automation, then try again.";
 
-/// Finder may always look in the Trash, so it is asked when macOS keeps Cleanflow out.
+/// Finder may always look in the Trash, so it is asked when macOS keeps Cleanflow out. It can take Finder
+/// half a minute for each question, and it does nothing else meanwhile. So it gets one, and only on request.
 fn finder_trash() -> Out<Vec<(String, String, Option<u64>)>> {
-    #[derive(Deserialize)]
-    struct Row(String, Option<String>, Option<f64>);
     let mut c = command("/usr/bin/osascript");
-    c.args(["-l", "JavaScript", "-e", "const i = Application('Finder').trash.items; const n = i.name(), u = i.url(), s = i.size(); JSON.stringify(n.map((x, k) => [x, u[k], s[k]]))"]);
-    let text = output(c).map_err(|e| if e == jobs::CANCELLED { e } else { NO_FINDER.into() })?;
-    let rows: Vec<Row> = serde_json::from_str(text.trim()).map_err(|e| e.to_string())?;
-    Ok(rows.into_iter().map(|Row(name, url, size)| {
-        let path = url.and_then(|u| tauri::Url::parse(&u).ok()?.to_file_path().ok()).map(|p| p.to_string_lossy().trim_end_matches('/').to_string());
-        (path.unwrap_or_else(|| name.clone()), name, size.filter(|s| *s > 0.0).map(|s| s as u64))
+    c.args(["-l", "JavaScript", "-e", "JSON.stringify(Application('Finder').trash.items.url())"]);
+    let text = output(c).map_err(|e| if e == jobs::CANCELLED { e } else if e.contains("-1743") { NO_FINDER.into() } else { format!("Finder did not answer. {e}") })?;
+    let urls: Vec<Option<String>> = serde_json::from_str(text.trim()).map_err(|e| e.to_string())?;
+    Ok(urls.into_iter().flatten().filter_map(|u| {
+        let path = tauri::Url::parse(&u).ok()?.to_file_path().ok()?.to_string_lossy().trim_end_matches('/').to_string();
+        Some((path.clone(), file_name(&path), None))
     }).collect())
 }
 
 #[tauri::command]
-pub async fn trash_list(app: AppHandle) -> Out<Bin> {
+pub async fn trash_list(app: AppHandle, ask: bool) -> Out<Bin> {
     looking("trash", move || {
         let bin = home()?.join(".Trash");
         let known = moved_here(&app)?;
@@ -987,7 +988,8 @@ pub async fn trash_list(app: AppHandle) -> Out<Bin> {
                     (path, name, Some(size_of(&p)))
                 }).collect()
             }
-            Err(_) => finder_trash()?,
+            Err(_) if ask => finder_trash()?,
+            Err(_) => known.values().map(|m| (m.to.clone(), file_name(&m.to), Some(m.size))).collect(),
         };
         let mut items: Vec<Binned> = found.into_iter().map(|(path, name, size)| {
             let mine = known.get(&path);
@@ -995,7 +997,7 @@ pub async fn trash_list(app: AppHandle) -> Out<Bin> {
         }).collect();
         items.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
         app.state::<Seen>().0.lock().unwrap().insert("trash".into(), (Instant::now(), items.iter().map(|i| PathBuf::from(&i.path)).collect()));
-        Ok(Bin { items, open })
+        Ok(Bin { items, open, all: open || ask })
     }).await
 }
 

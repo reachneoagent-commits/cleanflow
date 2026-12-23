@@ -474,6 +474,7 @@ body.panel .readings .card{padding:10px 12px;-webkit-backdrop-filter:none;backdr
 body.panel td,body.panel th{padding:3px 4px}
 .head-line{min-height:44px;padding-top:8px;padding-bottom:8px;font-size:13px;color:var(--mut)}
 .search[type=search]{-webkit-appearance:none;appearance:none}
+.private{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;border-radius:14px}.private>.grow{flex:1 1 280px}
 .p-bin{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--rim-2);border-radius:14px;background:linear-gradient(160deg,var(--pane),var(--pane-2))}
 .p-bin img{width:30px;height:30px;margin-right:2px}.p-bin .btn.sm{min-width:0;height:28px;padding:0 10px}
 .stays{min-width:52px;text-align:center}
