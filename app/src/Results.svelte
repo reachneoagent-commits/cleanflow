@@ -1,14 +1,12 @@
 <script>
   import { Dialog } from 'bits-ui';
-  import { invoke } from '@tauri-apps/api/core';
   import { results, dismiss } from './results.svelte.js';
   import { ART } from './art.js';
-  let { home } = $props();
+  let { home, trash } = $props();
 
   let left = $state(60);
   let last = $derived(results.last);
-  let trouble = $state('');
-  const openTrash = () => invoke('open_trash').catch((e) => (trouble = String(e)));
+  const seeTrash = () => { results.last = null; trash(); };
   function close() {
     const stay = results.last?.stay;
     results.last = null;
@@ -38,10 +36,9 @@
         {#if last.failed.length}
           <div class="advice bad scroll">{#each last.failed as f}<div>{f.path}: {f.reason}</div>{/each}</div>
         {/if}
-        {#if trouble}<div class="advice bad" role="alert">{trouble}</div>{/if}
         <div class="sub">{last.stay ? 'This closes' : 'Returns to Smart scan'} in {left} seconds.</div>
         <div class="actions">
-          {#if last.trash}<button class="btn" onclick={openTrash}>Open Trash</button>{/if}
+          {#if last.trash}<button class="btn" onclick={seeTrash}>See the Trash</button>{/if}
           <Dialog.Close class="btn primary">Done</Dialog.Close>
         </div>
       </Dialog.Content>

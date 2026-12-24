@@ -1,3 +1,17 @@
+0.10.0: Find forgotten files, keep what matters, and choose what goes.
+
+- **Forgotten files**: a new screen for files over 1 GB, your downloads, exact copies, and iPhone and iPad backups. Nothing is ticked for you, and one copy of a duplicate always stays. Installers are listed here now.
+- **Always keep**: one click beside an item and Cleanflow never suggests it again. The list is in Settings, where you can pick files and folders yourself.
+- **Unused apps**: Apps shows when you last opened each one, and can show only those not opened for 6 months or a year.
+- **Startup**: one list of what runs in the background, on or off, one or several at a time. Files left by deleted apps are marked. Apps that open at login are listed when you allow it.
+- **Snapshots**: Maintenance lists Time Machine's local snapshots. Deleting them is permanent, so it always asks. Your Time Machine backups are never touched.
+- **Space freed**: History adds up what has really left your Mac, by kind. What is still in the Trash is shown separately.
+- **Trash**: a new screen to look inside, put things back and empty it. It is in the menu bar panel too. Emptying always asks first.
+- **Scans keep running** when you open another screen, and the result is there when you come back. Every scan has a Stop button, and every result a Rescan or Refresh button.
+- **Search and tick boxes** in more lists: app leftovers, apps, updates, startup, History, the disk space map and the Trash.
+- **Clearer names**: Project junk is now Old project files, Deleted apps is App leftovers, Disk map is Disk space map, Optimize is Maintenance, and Status is Mac health.
+- **Fixed**: the disk space map could wait for ever on a cloud folder. Looking never downloads cloud files now. Quitting stops scans that are still running, and macOS no longer refuses to let Cleanflow open the Trash without asking you.
+
 0.9.1: New icons and a matching look. Every icon is now a solid shape behind a frosted one, and the cards, buttons and colours follow them, in light and dark. Smart scan has its own icon, a screen, and the menu bar panel and Status use the same set.
 
 0.9.0: A new look and a safer Cleanflow.
@@ -32,6 +46,6 @@
 
 Good to know:
 
-- Removals go to the Trash and can be put back from History until you empty it. App updates and Optimize's preview refresh do not use the Trash.
+- Removals go to the Trash and can be put back from History until you empty it. App updates, deleted snapshots and Maintenance's preview refresh do not use the Trash.
 - macOS asks before Cleanflow can read folders such as Downloads. Allow it, or those scans wait.
 - Not Apple-signed: on first launch, allow it in System Settings → Privacy & Security.

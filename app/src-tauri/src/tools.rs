@@ -13,13 +13,17 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::{jobs, safety, trace};
+use crate::{forgotten, jobs, safety, startup, trace};
 
 type Out<T> = Result<T, String>;
 
 /// Paths the last scans showed. Nothing outside these lists can be removed.
 #[derive(Default)]
 pub struct Seen(Mutex<HashMap<String, (Instant, HashSet<PathBuf>)>>);
+
+/// Which files the last look found to be the same inside, so one of them always stays.
+#[derive(Default)]
+pub struct Twins(Mutex<Vec<Vec<forgotten::Copy>>>);
 
 const FRESH: Duration = Duration::from_secs(30 * 60);
 
@@ -204,7 +208,7 @@ fn file_name(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_string()
 }
 
-fn short(path: &str, home: &Path) -> String {
+pub(crate) fn short(path: &str, home: &Path) -> String {
     match Path::new(path).strip_prefix(home) {
         Ok(rest) => format!("~/{}", rest.display()),
         Err(_) => path.to_string(),
@@ -212,7 +216,7 @@ fn short(path: &str, home: &Path) -> String {
 }
 
 /// Size on disk of a file or folder, without following links.
-fn size_of(path: &Path) -> u64 {
+pub(crate) fn size_of(path: &Path) -> u64 {
     use std::os::unix::fs::MetadataExt;
     if jobs::stopped() {
         return 0;
@@ -574,8 +578,9 @@ pub async fn removed_apps(app: AppHandle) -> Out<Vec<Gone>> {
     }).await
 }
 
-/// Files traced to an app, as rows. `gone` apps are a guess, so nothing starts ticked.
-fn traced(app: &AppHandle, home: &Path, who: &trace::App, gone: bool) -> Vec<Item> {
+/// Files traced to an app, as rows. `gone` apps are a guess, so nothing starts ticked unless the
+/// person picked the app for removal (`tick`), and then only what carries its own name or ID.
+fn traced(app: &AppHandle, home: &Path, who: &trace::App, gone: bool, tick: bool) -> Vec<Item> {
     let found = trace::trace(who, home);
     let total = found.len();
     found.into_iter().enumerate().map(|(n, f)| {
@@ -588,13 +593,13 @@ fn traced(app: &AppHandle, home: &Path, who: &trace::App, gone: bool) -> Vec<Ite
             size: if f.place == trace::MENTIONS { 0 } else { size_of(&f.path) },
             advice: if f.place == trace::MENTIONS { "keep" } else if sure || (f.sure && f.place == trace::CACHES) { "safe" } else { "check" },
             why: f.why,
-            checked: sure,
+            checked: f.sure && (!gone || tick),
             path,
         }
     }).collect()
 }
 
-fn scan_gone(app: &AppHandle, home: &Path, bundle: &str, name: &str) -> Out<Vec<Item>> {
+fn scan_gone(app: &AppHandle, home: &Path, bundle: &str, name: &str, tick: bool) -> Out<Vec<Item>> {
     if !trace::telling(name) && bundle.is_empty() {
         return Err("That name is too short or too common to search for safely.".into());
     }
@@ -604,12 +609,12 @@ fn scan_gone(app: &AppHandle, home: &Path, bundle: &str, name: &str) -> Out<Vec<
     }
     let known = known_apps(app).into_iter().find(|a| if bundle.is_empty() { trace::plain(&a.name) == trace::plain(name) } else { a.bundle == bundle });
     let who = trace::App { path: String::new(), ..known.unwrap_or(trace::App { name: name.into(), bundle: bundle.into(), ..Default::default() }) };
-    Ok(traced(app, home, &who, true))
+    Ok(traced(app, home, &who, true, tick))
 }
 
-fn scan_leftovers(app: &AppHandle, home: &Path, bundle: &str, name: &str, at: &str) -> Out<Vec<Item>> {
+fn scan_leftovers(app: &AppHandle, home: &Path, bundle: &str, name: &str, at: &str, tick: bool) -> Out<Vec<Item>> {
     if at.is_empty() {
-        return scan_gone(app, home, bundle, name);
+        return scan_gone(app, home, bundle, name, tick);
     }
     let at_path = Path::new(at);
     if at_path.extension().is_none_or(|e| e != "app") || !at_path.is_dir() {
@@ -649,7 +654,7 @@ fn scan_leftovers(app: &AppHandle, home: &Path, bundle: &str, name: &str, at: &s
     // The engine knows many special cases; the tracer adds what lies outside its folders.
     let who = trace::App::read(at_path).unwrap_or_else(|| trace::App { name: name.into(), bundle: bundle.into(), path: at.into(), ..Default::default() });
     let had: Vec<PathBuf> = items.iter().map(|i| PathBuf::from(&i.path)).collect();
-    items.extend(traced(app, home, &who, false).into_iter().filter(|i| !had.iter().any(|h| Path::new(&i.path).starts_with(h) || h.starts_with(&i.path))));
+    items.extend(traced(app, home, &who, false, tick).into_iter().filter(|i| !had.iter().any(|h| Path::new(&i.path).starts_with(h) || h.starts_with(&i.path))));
     Ok(items)
 }
 
@@ -670,7 +675,7 @@ pub struct Target {
 }
 
 #[tauri::command]
-pub async fn scan(app: AppHandle, kind: String, targets: Option<Vec<Target>>) -> Out<Vec<Item>> {
+pub async fn scan(app: AppHandle, kind: String, targets: Option<Vec<Target>>, tick: Option<bool>) -> Out<Vec<Item>> {
     let task = kind.clone();
     looking(&task, move || {
         let home = home()?;
@@ -684,7 +689,7 @@ pub async fn scan(app: AppHandle, kind: String, targets: Option<Vec<Target>>) ->
                 let mut found: Vec<Item> = Vec::new();
                 let mut listed = HashSet::new();
                 for t in all {
-                    for item in scan_leftovers(&app, &home, &t.bundle, &t.name, &t.path)? {
+                    for item in scan_leftovers(&app, &home, &t.bundle, &t.name, &t.path, tick.unwrap_or(false))? {
                         // Two apps can share a folder; it is listed once.
                         if listed.insert(item.path.clone()) {
                             // One app is grouped by place, several by app.
@@ -701,18 +706,62 @@ pub async fn scan(app: AppHandle, kind: String, targets: Option<Vec<Target>>) ->
     }).await
 }
 
+/// The person's own files they may not need. Nothing is ever ticked for them.
+#[tauri::command]
+pub async fn forgotten(app: AppHandle) -> Out<forgotten::Shown> {
+    looking("forgotten", move || {
+        let home = home()?;
+        let never = never_of(&settings_of(&app)?, &home);
+        tell(&app, "forgotten", "Looking for installers", 0, 0, "");
+        let installers = scan_installers(&app)?.into_iter().map(|i| PathBuf::from(i.path)).collect();
+        // Files go by faster than anyone can read, so the screen hears of a few each second.
+        let told = std::cell::Cell::new(None::<Instant>);
+        let (shown, copies) = forgotten::find(&home, &never, installers, &|step, at| {
+            if told.get().is_none_or(|t| t.elapsed() > Duration::from_millis(150)) {
+                tell(&app, "forgotten", step, 0, 0, &short(at, &home));
+                told.set(Some(Instant::now()));
+            }
+        });
+        if !jobs::stopped() {
+            *app.state::<Twins>().0.lock().unwrap() = copies;
+            app.state::<Seen>().0.lock().unwrap().insert("forgotten".into(), (Instant::now(), shown.paths()));
+        }
+        Ok(shown)
+    }).await
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 struct Moved {
     from: String,
     to: String,
     size: u64,
+    /// The file's own number, so a later file with the same name in the Trash is never taken for it.
+    #[serde(default)]
+    ino: Option<u64>,
+}
+
+impl Moved {
+    /// Whether the thing in the Trash under this name is still the one that was moved.
+    fn there(&self) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        Path::new(&self.to).symlink_metadata().is_ok_and(|m| self.ino.is_none_or(|n| n == m.ino()))
+    }
 }
 
 #[derive(Serialize, Deserialize)]
 pub struct Entry {
     id: u64,
     label: String,
+    /// The screen it was removed from. Older entries do not have it.
+    #[serde(default)]
+    kind: String,
     items: Vec<Moved>,
+}
+
+/// A line in the history file that says what was put back. Older versions skip it.
+#[derive(Serialize, Deserialize)]
+struct Returned {
+    returned: Vec<(String, Option<u64>)>,
 }
 
 #[derive(Serialize)]
@@ -734,6 +783,18 @@ fn history_of(app: &AppHandle) -> Out<Vec<Entry>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// Everything that was put back, by where it had been in the Trash and its number.
+fn returned_of(app: &AppHandle) -> HashSet<(String, Option<u64>)> {
+    data_dir(app).ok().and_then(|d| std::fs::read_to_string(d.join("history.jsonl")).ok()).unwrap_or_default()
+        .lines().filter_map(|l| serde_json::from_str::<Returned>(l).ok()).flat_map(|r| r.returned).collect()
+}
+
+fn write_down(app: &AppHandle, line: &impl Serialize) -> Out<()> {
+    let line = serde_json::to_string(line).map_err(|e| e.to_string())?;
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(data_dir(app)?.join("history.jsonl")).map_err(|e| e.to_string())?;
+    writeln!(file, "{line}").map_err(|e| e.to_string())
 }
 
 /// The processes running from inside an app: the app, its helpers and its extensions.
@@ -824,18 +885,25 @@ pub async fn remove(app: AppHandle, kind: String, paths: Vec<String>, label: Str
         let all: HashSet<PathBuf> = paths.iter().map(PathBuf::from).collect();
         let paths: Vec<String> = paths.into_iter().filter(|p| !Path::new(p).ancestors().skip(1).any(|a| all.contains(a))).collect();
         let total = paths.len();
+        let last = if kind == "forgotten" { forgotten::last_copies(&app.state::<Twins>().0.lock().unwrap(), &all) } else { HashSet::new() };
         for (n, path) in paths.into_iter().enumerate() {
             tell(&app, &kind, "Moving to the Trash", n, total, &short(&path, &home));
             let at = PathBuf::from(&path);
-            let rule = if kind == "leftovers" { safety::check_traced } else { safety::check };
-            let verdict = if allowed.contains(&at) { rule(&at, &home, &never) } else { Err("not in the last scan".into()) };
+            let rule = if kind == "leftovers" { safety::check_traced }
+                else if kind == "forgotten" && at.parent() == Some(home.join(safety::BACKUPS).as_path()) { safety::check_backup }
+                else { safety::check };
+            let verdict = if last.contains(&at) { Err("it is the last copy. Look again first".into()) } else if allowed.contains(&at) { rule(&at, &home, &never) } else { Err("not in the last scan".into()) };
             if let Err(reason) = verdict {
                 done.failed.push(Failed { path, reason });
                 continue;
             }
             let size = size_of(&at);
             match safety::trash(&at) {
-                Ok(to) => moved.push(Moved { from: path.clone(), to: to.to_string_lossy().into_owned(), size }),
+                Ok(to) => {
+                    use std::os::unix::fs::MetadataExt;
+                    let ino = to.symlink_metadata().ok().map(|m| m.ino());
+                    moved.push(Moved { from: path.clone(), to: to.to_string_lossy().into_owned(), size, ino });
+                }
                 Err(reason) => {
                     done.failed.push(Failed { path, reason });
                     continue;
@@ -845,49 +913,215 @@ pub async fn remove(app: AppHandle, kind: String, paths: Vec<String>, label: Str
             done.bytes += size;
         }
         if !moved.is_empty() {
-            let line = serde_json::to_string(&Entry { id, label, items: moved }).map_err(|e| e.to_string())?;
-            let mut file = std::fs::OpenOptions::new().create(true).append(true).open(data_dir(&app)?.join("history.jsonl")).map_err(|e| e.to_string())?;
-            writeln!(file, "{line}").map_err(|e| e.to_string())?;
+            write_down(&app, &Entry { id, label, kind, items: moved })?;
         }
         Ok(done)
     }).await
 }
 
-#[tauri::command]
-pub fn history(app: AppHandle) -> Out<Vec<Entry>> {
-    let mut all = history_of(&app)?;
-    all.reverse();
-    Ok(all)
+#[derive(Serialize)]
+pub struct Shown {
+    #[serde(flatten)]
+    entry: Entry,
+    /// How many of its items are still in the Trash.
+    left: usize,
+    /// Bytes still in the Trash, and bytes that left it for good.
+    waiting: u64,
+    freed: u64,
 }
 
-/// Moves one history entry's items back where they were, without overwriting anything.
+/// What became of one thing: still in the Trash, back where it was, or gone for good.
+fn fate(item: &Moved, returned: &HashSet<(String, Option<u64>)>) -> (u64, u64) {
+    use std::os::unix::fs::MetadataExt;
+    let home_again = || item.ino.is_some() && Path::new(&item.from).symlink_metadata().is_ok_and(|m| Some(m.ino()) == item.ino);
+    if item.there() { (item.size, 0) }
+    else if returned.contains(&(item.to.clone(), item.ino)) || home_again() { (0, 0) }
+    else { (0, item.size) }
+}
+
 #[tauri::command]
-pub async fn put_back(app: AppHandle, id: u64) -> Out<String> {
+pub async fn history(app: AppHandle) -> Out<Vec<Shown>> {
     blocking(move || {
-        let entry = history_of(&app)?.into_iter().find(|e| e.id == id).ok_or("No such entry.")?;
-        let (mut back, mut kept) = (0, 0);
-        let total = entry.items.len();
-        for (n, item) in entry.items.into_iter().enumerate() {
-            tell(&app, "history", "Putting back", n, total, &item.from);
-            let (from, to) = (Path::new(&item.from), Path::new(&item.to));
-            if from.symlink_metadata().is_ok() || to.symlink_metadata().is_err() {
-                kept += 1;
-                continue;
+        let returned = returned_of(&app);
+        let mut all: Vec<Shown> = history_of(&app)?.into_iter().map(|entry| {
+            let (waiting, freed) = entry.items.iter().map(|i| fate(i, &returned)).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+            Shown { left: entry.items.iter().filter(|i| i.there()).count(), waiting, freed, entry }
+        }).collect();
+        all.reverse();
+        Ok(all)
+    }).await
+}
+
+/// Moves items back where they were, without overwriting anything. Returns how many, in words.
+fn back(app: &AppHandle, items: Vec<Moved>) -> String {
+    let (mut back, mut kept) = (0, 0);
+    let mut returned = Vec::new();
+    let total = items.len();
+    for (n, item) in items.into_iter().enumerate() {
+        tell(app, "history", "Putting back", n, total, &item.from);
+        let from = Path::new(&item.from);
+        if from.symlink_metadata().is_ok() || !item.there() {
+            kept += 1;
+            continue;
+        }
+        if let Some(parent) = from.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        match std::fs::rename(&item.to, from) {
+            Ok(()) => {
+                back += 1;
+                returned.push((item.to, item.ino));
             }
-            if let Some(parent) = from.parent() {
-                let _ = std::fs::create_dir_all(parent);
+            Err(_) => kept += 1,
+        }
+    }
+    if !returned.is_empty() {
+        let _ = write_down(app, &Returned { returned });
+    }
+    let things = if back == 1 { "item" } else { "items" };
+    if kept == 0 {
+        format!("Put back {back} {things}.")
+    } else {
+        format!("Put back {back} {things}. {kept} could not be moved: something is already there, or it has left the Trash.")
+    }
+}
+
+/// Puts back everything these history entries moved that is still in the Trash.
+#[tauri::command]
+pub async fn put_back(app: AppHandle, ids: Vec<u64>) -> Out<String> {
+    blocking(move || {
+        let items: Vec<Moved> = history_of(&app)?.into_iter().filter(|e| ids.contains(&e.id)).flat_map(|e| e.items).filter(Moved::there).collect();
+        if items.is_empty() {
+            return Err("None of it is in the Trash any more.".into());
+        }
+        Ok(back(&app, items))
+    }).await
+}
+
+/// Puts back single things Cleanflow moved, by where they are in the Trash.
+#[tauri::command]
+pub async fn trash_back(app: AppHandle, paths: Vec<String>) -> Out<String> {
+    blocking(move || {
+        let known = moved_here(&app)?;
+        Ok(back(&app, paths.iter().filter_map(|p| known.get(p).cloned()).collect()))
+    }).await
+}
+
+/// What Cleanflow moved that is still in the Trash, by where it is there. The newest move wins.
+fn moved_here(app: &AppHandle) -> Out<HashMap<String, Moved>> {
+    Ok(history_of(app)?.into_iter().flat_map(|e| e.items).filter(Moved::there).map(|m| (m.to.clone(), m)).collect())
+}
+
+#[derive(Serialize)]
+pub struct Binned {
+    path: String,
+    name: String,
+    /// Finder does not always know how big a folder is.
+    size: Option<u64>,
+    /// Where it came from, when Cleanflow moved it.
+    from: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Bin {
+    items: Vec<Binned>,
+    /// macOS lets Cleanflow into the Trash, so sizes are exact and single things can be deleted.
+    open: bool,
+    /// Everything in the Trash is listed, not only what Cleanflow moved there.
+    all: bool,
+}
+
+const NO_FINDER: &str = "Cleanflow could not reach the Trash. Allow it to control Finder under System Settings, Privacy & Security, Automation, then try again.";
+
+/// Finder may always look in the Trash, so it is asked when macOS keeps Cleanflow out. It can take Finder
+/// half a minute for each question, and it does nothing else meanwhile. So it gets one, and only on request.
+fn finder_trash() -> Out<Vec<(String, String, Option<u64>)>> {
+    let mut c = command("/usr/bin/osascript");
+    c.args(["-l", "JavaScript", "-e", "JSON.stringify(Application('Finder').trash.items.url())"]);
+    let text = output(c).map_err(|e| if e == jobs::CANCELLED { e } else if e.contains("-1743") { NO_FINDER.into() } else { format!("Finder did not answer. {e}") })?;
+    let urls: Vec<Option<String>> = serde_json::from_str(text.trim()).map_err(|e| e.to_string())?;
+    Ok(urls.into_iter().flatten().filter_map(|u| {
+        let path = tauri::Url::parse(&u).ok()?.to_file_path().ok()?.to_string_lossy().trim_end_matches('/').to_string();
+        Some((path.clone(), file_name(&path), None))
+    }).collect())
+}
+
+#[tauri::command]
+pub async fn trash_list(app: AppHandle, ask: bool) -> Out<Bin> {
+    looking("trash", move || {
+        let bin = home()?.join(".Trash");
+        let known = moved_here(&app)?;
+        let direct = std::fs::read_dir(&bin);
+        let open = direct.is_ok();
+        let found: Vec<(String, String, Option<u64>)> = match direct {
+            Ok(dir) => {
+                let paths: Vec<PathBuf> = dir.flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n != ".DS_Store")).collect();
+                let total = paths.len();
+                paths.into_iter().enumerate().take_while(|_| !jobs::stopped()).map(|(n, p)| {
+                    let path = p.to_string_lossy().into_owned();
+                    let name = file_name(&path);
+                    tell(&app, "trash", "Measuring", n, total, &name);
+                    (path, name, Some(size_of(&p)))
+                }).collect()
             }
-            match std::fs::rename(to, from) {
-                Ok(()) => back += 1,
-                Err(_) => kept += 1,
+            Err(_) if ask => finder_trash()?,
+            Err(_) => known.values().map(|m| (m.to.clone(), file_name(&m.to), Some(m.size))).collect(),
+        };
+        let mut items: Vec<Binned> = found.into_iter().map(|(path, name, size)| {
+            let mine = known.get(&path);
+            Binned { size: size.or(mine.map(|m| m.size)), from: mine.map(|m| m.from.clone()), path, name }
+        }).collect();
+        items.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        app.state::<Seen>().0.lock().unwrap().insert("trash".into(), (Instant::now(), items.iter().map(|i| PathBuf::from(&i.path)).collect()));
+        Ok(Bin { items, open, all: open || ask })
+    }).await
+}
+
+/// Deletes single things from the Trash for good. Only what the Trash screen listed, and only inside the Trash.
+#[tauri::command]
+pub async fn trash_erase(app: AppHandle, paths: Vec<String>) -> Out<Removed> {
+    blocking(move || {
+        let home = home()?;
+        let listed = {
+            let seen = app.state::<Seen>();
+            let map = seen.0.lock().unwrap();
+            map.get("trash").filter(|(at, _)| at.elapsed() < FRESH).map(|(_, set)| set.clone()).ok_or("That list is old. Refresh it first.")?
+        };
+        let mut done = Removed { count: 0, bytes: 0, failed: Vec::new() };
+        let total = paths.len();
+        for (n, path) in paths.into_iter().enumerate() {
+            let at = PathBuf::from(&path);
+            tell(&app, "trash", "Deleting", n, total, &file_name(&path));
+            let size = size_of(&at);
+            let result = if listed.contains(&at) { safety::erase(&at, &home) } else { Err("not in the list".into()) };
+            match result {
+                Ok(()) => {
+                    done.count += 1;
+                    done.bytes += size;
+                }
+                Err(reason) => done.failed.push(Failed { path, reason }),
             }
         }
-        Ok(if kept == 0 {
-            format!("Put back {back} items.")
-        } else {
-            format!("Put back {back}. {kept} could not be moved: check the Trash in Finder.")
-        })
+        Ok(done)
     }).await
+}
+
+/// Empties the whole Trash for good, through Finder. The screen asks first.
+#[tauri::command]
+pub async fn trash_empty() -> Out<()> {
+    blocking(|| {
+        let mut c = command("/usr/bin/osascript");
+        c.args(["-e", "with timeout of 7200 seconds", "-e", "tell application \"Finder\" to if (count items of trash) > 0 then empty trash", "-e", "end timeout"]);
+        output(c).map(drop).map_err(|e| if e.contains("-1743") { NO_FINDER.into() } else if e.contains("-128") { "Finder was told not to empty the Trash. Nothing was deleted.".into() } else { format!("Finder could not empty the Trash. {e}") })
+    }).await
+}
+
+/// The place in System Settings where the person can let Cleanflow into the Trash.
+#[tauri::command]
+pub fn open_disk_access() -> Out<()> {
+    let mut c = command("/usr/bin/open");
+    c.arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles");
+    output(c).map(drop)
 }
 
 #[tauri::command]
@@ -914,6 +1148,14 @@ pub struct Snapshot {
     name: String,
     /// The app that made it, in words.
     owner: String,
+    /// When Time Machine made it, as 2026-12-23-130412. Only these can be deleted here.
+    date: Option<String>,
+}
+
+fn snapshot_date(name: &str) -> Option<String> {
+    let date = name.strip_prefix("com.apple.TimeMachine.")?.strip_suffix(".local")?;
+    let shape = date.len() == 17 && date.bytes().enumerate().all(|(i, b)| if matches!(i, 4 | 7 | 10) { b == b'-' } else { b.is_ascii_digit() });
+    shape.then(|| date.to_string())
 }
 
 fn snapshots_in(text: &str) -> Vec<Snapshot> {
@@ -928,18 +1170,71 @@ fn snapshots_in(text: &str) -> Vec<Snapshot> {
                 n if n.starts_with("com.synology.activebackup") => "Synology Active Backup".to_string(),
                 n => n.split('.').nth(1).unwrap_or(n).to_string(),
             };
-            Snapshot { name, owner }
+            Snapshot { date: snapshot_date(&name), name, owner }
         })
         .collect()
 }
 
+fn snapshots_now() -> Out<Vec<Snapshot>> {
+    let mut c = command("/usr/sbin/diskutil");
+    c.args(["apfs", "listSnapshots", "/System/Volumes/Data"]);
+    Ok(snapshots_in(&output(c)?))
+}
+
 #[tauri::command]
 pub async fn snapshots() -> Out<Vec<Snapshot>> {
-    blocking(|| {
-        let mut c = command("/usr/sbin/diskutil");
-        c.args(["apfs", "listSnapshots", "/System/Volumes/Data"]);
-        Ok(snapshots_in(&output(c)?))
+    blocking(snapshots_now).await
+}
+
+fn free_space() -> u64 {
+    let mut c = command("/bin/df");
+    c.args(["-k", "/System/Volumes/Data"]);
+    output(c).ok().and_then(|t| t.lines().nth(1)?.split_whitespace().nth(3)?.parse::<u64>().ok()).unwrap_or(0) * 1024
+}
+
+/// Deletes local Time Machine snapshots for good. The screen asks first. Backups on another drive are never touched.
+#[tauri::command]
+pub async fn snapshots_delete(app: AppHandle, dates: Vec<String>) -> Out<Removed> {
+    blocking(move || {
+        let here: HashSet<String> = snapshots_now()?.into_iter().filter_map(|s| s.date).collect();
+        let before = free_space();
+        let mut done = Removed { count: 0, bytes: 0, failed: Vec::new() };
+        let total = dates.len();
+        for (n, date) in dates.into_iter().enumerate() {
+            tell(&app, "snapshots", "Deleting", n, total, &date);
+            if !here.contains(&date) {
+                done.failed.push(Failed { path: date, reason: "no longer there".into() });
+                continue;
+            }
+            let mut c = command("/usr/bin/tmutil");
+            c.args(["deletelocalsnapshots", &date]);
+            match output(c) {
+                Ok(_) => done.count += 1,
+                Err(e) => done.failed.push(Failed { path: date, reason: e.lines().next().unwrap_or("macOS did not say why").to_string() }),
+            }
+        }
+        done.bytes = free_space().saturating_sub(before);
+        Ok(done)
     }).await
+}
+
+/// Lets the person pick a file or folder to keep, in the usual macOS window. `None` when they cancel.
+#[tauri::command]
+pub async fn pick_path(app: AppHandle) -> Out<Option<String>> {
+    let (send, wait) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let picked = objc2::MainThreadMarker::new().and_then(|main| {
+            let panel = objc2_app_kit::NSOpenPanel::openPanel(main);
+            panel.setCanChooseFiles(true);
+            panel.setCanChooseDirectories(true);
+            panel.setAllowsMultipleSelection(false);
+            panel.setPrompt(Some(&NSString::from_str("Always keep")));
+            (panel.runModal() == objc2_app_kit::NSModalResponseOK).then(|| panel.URL())?.and_then(|u| u.path()).map(|p| p.to_string())
+        });
+        let _ = send.send(picked);
+    }).map_err(|e| e.to_string())?;
+    let home = home()?;
+    blocking(move || Ok(wait.recv().map_err(|e| e.to_string())?.map(|p| short(&p, &home)))).await
 }
 
 /// An app's own icon as a small PNG, kept in the cache folder so it is only converted once.
@@ -982,8 +1277,23 @@ pub async fn apps(app: AppHandle) -> Out<String> {
         c.arg(script).arg("--list");
         let list = output(c)?;
         remember(&app, &trace::installed(&home()?, ""));
-        Ok(list)
+        let mut list: serde_json::Value = serde_json::from_str(&list).map_err(|e| e.to_string())?;
+        last_opened(list.as_array_mut().map(Vec::as_mut_slice).unwrap_or_default());
+        Ok(list.to_string())
     }).await
+}
+
+/// Adds when each app was last opened. An app that is open now counts as used now.
+fn last_opened(apps: &mut [serde_json::Value]) {
+    let paths: Vec<PathBuf> = apps.iter().map(|a| PathBuf::from(a["path"].as_str().unwrap_or("/"))).collect();
+    let mut c = command("/bin/ps");
+    c.args(["-Axo", "comm="]);
+    let running = output(c).unwrap_or_default();
+    for ((app, path), (_, used)) in apps.iter_mut().zip(&paths).zip(forgotten::dates(&paths)) {
+        let inside = format!("{}/", path.display());
+        app["used"] = used.into();
+        app["open"] = running.lines().any(|l| l.starts_with(&inside)).into();
+    }
 }
 
 #[tauri::command]
@@ -1012,52 +1322,35 @@ pub async fn update_app(app: AppHandle, cask: String) -> Out<()> {
     }).await
 }
 
-#[derive(Serialize)]
-pub struct Agent {
-    label: String,
-    on: bool,
-}
-
-fn gui_domain() -> Out<String> {
-    let mut c = command("/usr/bin/id");
-    c.arg("-u");
-    Ok(format!("gui/{}", output(c)?.trim()))
-}
-
-fn agent_labels() -> Out<Vec<String>> {
-    let Ok(entries) = std::fs::read_dir(home()?.join("Library/LaunchAgents")) else { return Ok(Vec::new()) };
-    let mut labels: Vec<String> = entries.flatten()
-        .filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".plist").map(str::to_string))
-        .filter(|l| !l.starts_with("com.apple."))
-        .collect();
-    labels.sort();
-    Ok(labels)
-}
-
+/// What starts by itself. Files whose program is gone may be moved to the Trash from here, if they are this person's own.
 #[tauri::command]
-pub async fn startup() -> Out<Vec<Agent>> {
-    blocking(|| {
-        let mut c = command("/bin/launchctl");
-        c.args(["print-disabled", &gui_domain()?]);
-        let off = output(c)?;
-        Ok(agent_labels()?.into_iter().map(|label| {
-            let on = !off.contains(&format!("\"{label}\" => disabled")) && !off.contains(&format!("\"{label}\" => true"));
-            Agent { label, on }
-        }).collect())
+pub async fn startup(app: AppHandle) -> Out<Vec<startup::Helper>> {
+    blocking(move || {
+        let home = home()?;
+        let list = startup::list(&home)?;
+        let mine = home.join("Library/LaunchAgents");
+        let gone = list.iter().filter(|h| h.gone).map(|h| PathBuf::from(&h.path)).filter(|p| p.starts_with(&mine)).collect();
+        app.state::<Seen>().0.lock().unwrap().insert("startup".into(), (Instant::now(), gone));
+        Ok(list)
     }).await
 }
 
-/// Turns a login helper off or on. The file stays, so this can always be undone.
 #[tauri::command]
 pub async fn set_startup(label: String, on: bool) -> Out<()> {
-    blocking(move || {
-        if !agent_labels()?.contains(&label) {
-            return Err("Unknown login item.".into());
-        }
-        let mut c = command("/bin/launchctl");
-        c.arg(if on { "enable" } else { "disable" }).arg(format!("{}/{label}", gui_domain()?));
-        output(c).map(drop)
-    }).await
+    blocking(move || startup::set(&home()?, &label, on)).await
+}
+
+#[tauri::command]
+pub async fn login_items() -> Out<Vec<(String, String)>> {
+    looking("logins", startup::logins).await
+}
+
+/// The place in System Settings that lists login and background items.
+#[tauri::command]
+pub fn open_login_settings() -> Out<()> {
+    let mut c = command("/usr/bin/open");
+    c.arg("x-apple.systempreferences:com.apple.LoginItems-Settings.extension");
+    output(c).map(drop)
 }
 
 /// The only engine tasks offered: they look and report, or clear a picture cache macOS makes again.
@@ -1230,6 +1523,36 @@ mod tests {
         let found = super::snapshots_in(text);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].owner, "Synology Active Backup");
+        assert_eq!(found[0].date, None);
+    }
+
+    #[test]
+    fn only_a_time_machine_date_can_be_deleted() {
+        assert_eq!(super::snapshot_date("com.apple.TimeMachine.2026-12-23-181937.local").as_deref(), Some("2026-12-23-181937"));
+        for bad in ["com.apple.TimeMachine.2026-12-23.local", "com.apple.TimeMachine./.local", "com.apple.TimeMachine.2026-12-23-181937", "com.apple.os.update-2026", "com.synology.activebackup.EM1", "com.apple.TimeMachine.2026-12-23-18193x.local"] {
+            assert_eq!(super::snapshot_date(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn space_counts_as_freed_only_when_it_left_the_trash_for_good() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = std::env::temp_dir().join(format!("cf-fate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str| { std::fs::write(dir.join(name), "x").unwrap(); (dir.join(name).to_string_lossy().into_owned(), dir.join(name).metadata().unwrap().ino()) };
+        let none = |name: &str| dir.join(name).to_string_lossy().into_owned();
+        let (there, a) = file("in the trash");
+        let (home, b) = file("home again");
+        let mut said = std::collections::HashSet::new();
+        said.insert((none("t3"), Some(3)));
+        let fate = |from: &str, to: &str, ino| super::fate(&super::Moved { from: from.into(), to: to.into(), size: 7, ino }, &said);
+        assert_eq!(fate(&none("f"), &there, Some(a)), (7, 0));
+        assert_eq!(fate(&home, &none("t"), Some(b)), (0, 0));
+        assert_eq!(fate(&none("f"), &none("t3"), Some(3)), (0, 0));
+        assert_eq!(fate(&none("f"), &none("t"), Some(4)), (0, 7));
+        // A cache its app made again is a new file, so the old one did go.
+        assert_eq!(fate(&home, &none("t"), Some(b + 1_000_000)), (0, 7));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

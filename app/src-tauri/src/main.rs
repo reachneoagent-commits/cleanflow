@@ -2,9 +2,11 @@
 //! Window, menu bar and status reading. The screens' commands are in `tools`.
 
 mod ai;
+mod forgotten;
 mod jobs;
 mod meter;
 mod safety;
+mod startup;
 mod tools;
 mod trace;
 
@@ -61,6 +63,7 @@ fn menu_bar_icon(app: &AppHandle) -> tauri::Result<()> {
         app,
         &[
             &MenuItem::with_id(app, "open", "Open Cleanflow", true, None::<&str>)?,
+            &MenuItem::with_id(app, "trash", "Trash…", true, None::<&str>)?,
             &MenuItem::with_id(app, "quit", "Quit Cleanflow", true, None::<&str>)?,
         ],
     )?;
@@ -71,6 +74,7 @@ fn menu_bar_icon(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => open_main(app.clone(), None),
+            "trash" => open_main(app.clone(), Some("trash".into())),
             "quit" => app.exit(0),
             _ => {}
         })
@@ -152,18 +156,33 @@ async fn top_apps() -> Result<TopApps, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Keeps this app, and every tool it starts, from downloading cloud files by looking at them.
+/// Without this, reading a folder that is only in the cloud can wait for ever.
+fn stay_offline() {
+    extern "C" {
+        fn setiopolicy_np(kind: i32, scope: i32, policy: i32) -> i32;
+    }
+    const MATERIALIZE_DATALESS_FILES: i32 = 3;
+    const PROCESS: i32 = 0;
+    const OFF: i32 = 1;
+    // SAFETY: a system call that takes three numbers. If it fails, macOS keeps its usual behaviour.
+    unsafe { setiopolicy_np(MATERIALIZE_DATALESS_FILES, PROCESS, OFF) };
+}
+
 fn main() {
+    stay_offline();
     tauri::Builder::default()
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![HIDDEN])))
         .invoke_handler(tauri::generate_handler![
             status, top_apps, open_main, meter::readings,
             tools::settings_get, tools::settings_set, tools::scan, tools::remove, tools::history, tools::put_back,
-            tools::reveal, tools::open_trash, tools::apps, tools::app_icon, tools::snapshots, tools::removed_apps, tools::updates, tools::update_app, tools::startup,
+            tools::reveal, tools::open_trash, tools::trash_list, tools::trash_erase, tools::trash_empty, tools::trash_back, tools::open_disk_access, tools::apps, tools::app_icon, tools::snapshots, tools::snapshots_delete, tools::pick_path, tools::forgotten, tools::login_items, tools::open_login_settings, tools::removed_apps, tools::updates, tools::update_app, tools::startup,
             tools::set_startup, tools::optimize_list, tools::optimize_run,
             tools::analyze, tools::machine, tools::quit_app, jobs::cancel,
             ai::ai_get, ai::ai_set, ai::ai_key, ai::ai_models, ai::ai_explain
         ])
         .manage(tools::Seen::default())
+        .manage(tools::Twins::default())
         .manage(meter::Kept::default())
         .setup(|app| {
             menu_bar_icon(app.handle())?;
@@ -190,6 +209,10 @@ fn main() {
             // Opening the app again (Dock, Finder, the FlowApps launcher) brings the window back.
             if let tauri::RunEvent::Reopen { .. } = event {
                 open_main(app.clone(), None);
+            }
+            // Scans still running would otherwise go on without the app.
+            if let tauri::RunEvent::Exit = event {
+                jobs::stop_all();
             }
         });
 }

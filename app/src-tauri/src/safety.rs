@@ -140,6 +140,30 @@ fn traced_refusal(path: &Path, home: &Path, never: &[PathBuf]) -> Option<&'stati
     if open && !listed { None } else { Some(why) }
 }
 
+/// Where Finder keeps iPhone and iPad backups, below home.
+pub const BACKUPS: &str = "Library/Application Support/MobileSync/Backup";
+
+/// Whether a path lies inside something protected, or is it. Folders that only contain such a thing are not.
+pub fn kept(path: &Path, home: &Path, never: &[PathBuf]) -> bool {
+    let low = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    let target = low(path);
+    PROTECTED.iter().map(|p| home.join(p)).chain(never.iter().cloned()).any(|p| target.starts_with(low(&p)))
+        || path.components().any(|c| PROTECTED_NAMES.iter().any(|p| c.as_os_str().to_string_lossy().eq_ignore_ascii_case(p)))
+}
+
+/// One whole device backup, picked by the person. Nothing else among macOS's own data opens up.
+pub fn check_backup(path: &Path, home: &Path, never: &[PathBuf]) -> Result<(), String> {
+    let plain = !path.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir));
+    if !plain || path.parent() != Some(home.join(BACKUPS).as_path()) || path.file_name().is_none() {
+        return Err("not a device backup".into());
+    }
+    if kept(path, home, never) || never.iter().any(|n| n.starts_with(path)) {
+        return Err("protected folder".into());
+    }
+    let kind = path.symlink_metadata().map_err(|_| "no longer there".to_string())?;
+    if kind.is_dir() && path.join("Info.plist").is_file() { Ok(()) } else { Err("not a device backup".into()) }
+}
+
 type Rule = fn(&Path, &Path, &[PathBuf]) -> Option<&'static str>;
 
 /// Applies `rule` to the path as given and as it really is, and returns the real one.
@@ -218,6 +242,25 @@ pub fn trash(path: &Path) -> Result<PathBuf, String> {
         .trashItemAtURL_resultingItemURL_error(&url, Some(&mut landed))
         .map_err(|e| e.localizedDescription().to_string())?;
     landed.and_then(|u| u.path()).map(|p| PathBuf::from(p.to_string())).ok_or_else(|| "moved, but macOS did not say where".into())
+}
+
+/// Whether `path` is one thing lying directly in this person's Trash, and not the Trash itself.
+fn in_trash(path: &Path, home: &Path) -> bool {
+    let bin = home.join(".Trash");
+    path.parent() == Some(bin.as_path())
+        && path.file_name().is_some_and(|n| n != ".DS_Store")
+        && !path.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+        // A Trash that is really a link to somewhere else is left alone.
+        && bin.symlink_metadata().is_ok_and(|m| m.is_dir())
+}
+
+/// Deletes one thing in the Trash for good. The only permanent delete in Cleanflow; links are removed, never followed.
+pub fn erase(path: &Path, home: &Path) -> Result<(), String> {
+    if !in_trash(path, home) {
+        return Err("not in the Trash".into());
+    }
+    let kind = path.symlink_metadata().map_err(|_| "no longer there".to_string())?;
+    if kind.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) }.map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -388,5 +431,51 @@ mod tests {
             assert!(ok(rel), "{rel} may go");
         }
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn only_a_whole_device_backup_may_go() {
+        let home = std::env::temp_dir().canonicalize().unwrap().join(format!("cf-backup-{}", std::process::id()));
+        let at = home.join(BACKUPS).join("00008140-AA");
+        std::fs::create_dir_all(at.join("0a")).unwrap();
+        std::fs::create_dir_all(home.join(BACKUPS).join("other")).unwrap();
+        std::fs::write(at.join("Info.plist"), "x").unwrap();
+        assert!(check_backup(&at, &home, &[]).is_ok());
+        assert!(check(&at, &home, &[]).is_err(), "every other screen keeps it");
+        assert!(check_backup(&at, &home, std::slice::from_ref(&at)).is_err(), "the never list wins");
+        for bad in ["", "other", "00008140-AA/0a", "00008140-AA/Info.plist", "..", "none"] {
+            assert!(check_backup(&home.join(BACKUPS).join(bad), &home, &[]).is_err(), "{bad}");
+        }
+        assert!(check_backup(&home.join("Documents"), &home, &[]).is_err());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_folder_is_not_kept_for_what_it_contains() {
+        let home = Path::new("/Users/a");
+        assert!(!kept(&home.join("Pictures"), home, &[]));
+        assert!(kept(&home.join("pictures/photos library.photoslibrary/x"), home, &[]));
+        assert!(kept(&home.join("x/ai projects/y"), home, &[]));
+        assert!(kept(&home.join("Movies/Family/a.mov"), home, &[home.join("Movies/Family")]));
+        assert!(!kept(&home.join("Movies"), home, &[home.join("Movies/Family")]));
+    }
+
+    /// Only the rule is tested here; nothing is deleted.
+    #[test]
+    fn only_things_lying_directly_in_the_trash_may_be_erased() {
+        let home = std::env::temp_dir().join(format!("cf-bin-test-{}", std::process::id()));
+        std::fs::create_dir_all(home.join(".Trash")).unwrap();
+        for bad in [".Trash", ".Trash/old/deep", ".Trash/../Documents", ".Trash/..", "Documents", "Documents/letter", ".Trash/.DS_Store", ".Trashes/x", ""] {
+            assert!(!in_trash(&home.join(bad), &home), "{bad}");
+        }
+        assert!(!in_trash(Path::new("/"), &home));
+        assert!(!in_trash(Path::new(".Trash/old"), &home));
+        assert!(in_trash(&home.join(".Trash/old"), &home));
+        // A Trash that is a link leads somewhere else, and so does one that is missing.
+        let other = home.join("linked");
+        std::fs::create_dir_all(&other).unwrap();
+        std::os::unix::fs::symlink(home.join(".Trash"), other.join(".Trash")).unwrap();
+        assert!(!in_trash(&other.join(".Trash/old"), &other));
+        assert!(!in_trash(&home.join("none/.Trash/old"), &home.join("none")));
     }
 }

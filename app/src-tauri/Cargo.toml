@@ -1,6 +1,6 @@
 [package]
 name = "cleanflow"
-version = "0.9.1"
+version = "0.10.0"
 edition = "2021"
 license = "GPL-3.0-only"
 
@@ -13,11 +13,13 @@ tauri-plugin-autostart = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 plist = "1"
+sha2 = "0.11"
+objc2 = "0.6"
 base64 = "0.23"
 anthropic = { version = "0.2", default-features = false, features = ["rustls"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 security-framework = "3"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSRunningApplication", "libc"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSRunningApplication", "NSOpenPanel", "NSSavePanel", "NSPanel", "NSWindow", "NSResponder", "NSApplication", "libc"] }
 objc2-foundation = { version = "0.3", features = ["NSFileManager", "NSString", "NSURL", "NSError", "NSArray"] }
 
 [profile.release]

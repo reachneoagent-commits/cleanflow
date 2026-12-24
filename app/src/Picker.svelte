@@ -1,7 +1,7 @@
 <script>
-  // Scan, tick, confirm, move to the Trash. Used by Clean, Project junk, Installers, Dev & AI and Uninstall.
+  // Scan, tick, confirm, move to the Trash. Used by Clean, Old project files, Developer & AI and Uninstall.
   import { invoke } from '@tauri-apps/api/core';
-  import { scanOf, runScan, cancelScan } from './store.svelte.js';
+  import { scanOf, runScan, cancelScan, since, clock, STALE, keep } from './store.svelte.js';
   import { finished } from './results.svelte.js';
   import { bytes, found as removable } from './format.js';
   import { begin } from './progress.svelte.js';
@@ -16,7 +16,7 @@
 
   let {
     id, title, intro, scanning = 'Scanning…', start = 'Scan', verb = 'Move to Trash',
-    command = 'scan', args = { kind: id }, onDone = null, back = null, tabs = null,
+    command = 'scan', args = { kind: id }, onDone = null, back = null, tabs = null, ask = false, onAsk = null, stay = false,
     undo = 'You can put things back from History.',
     warn = 'They go to the Trash. You can put them back until you empty it.',
   } = $props();
@@ -24,7 +24,8 @@
   let s = $derived(scanOf(id));
   let asking = $state(null);
   let explaining = $state(null);
-  let working = $state(false);
+  let working = $derived(s.working);
+  let stale = $derived(!!s.at && clock.now - s.at > STALE);
   // What Cleanflow will not remove is left out of the list. An uninstall says how many files that is.
   let items = $derived((s.items ?? []).filter((i) => i.advice !== 'keep'));
   let stays = $derived((s.items?.length ?? 0) - items.length);
@@ -49,13 +50,29 @@
   const scan = () => runScan(id, command, args);
   // Cancelling a first scan leaves nothing to show, so go back where it started.
   const cancel = () => { cancelScan(id); if (!s.items) back?.(); };
+  // Asked to remove straight from a list: the review opens by itself, once, when the look is over.
+  $effect(() => {
+    if (!ask || s.busy || !s.items) return;
+    onAsk?.();
+    if (items.length) asking = [...items];
+  });
   const leave = () => { if (s.busy) cancelScan(id); back(); };
   const tick = (list, on) => { for (const i of list) i.checked = on; };
+
+  async function always(item) {
+    try {
+      await keep(item.path);
+      s.items = s.items.filter((i) => i !== item && !i.path.startsWith(`${item.path}/`));
+      finished({ title: 'Always kept', detail: `${item.name} won’t be suggested again. The list is in Settings.`, summary: false });
+    } catch (e) {
+      s.error = String(e);
+    }
+  }
 
   async function go() {
     const paths = asking.filter((i) => i.checked).map((i) => i.path);
     asking = null;
-    working = true;
+    s.working = true;
     s.error = '';
     s.note = '';
     begin(id);
@@ -67,16 +84,16 @@
       finished({
         title: !r.count ? 'Nothing was removed' : verb === 'Uninstall' ? 'Uninstalled' : 'Moved to the Trash',
         detail: `${r.count} ${r.count === 1 ? 'item' : 'items'} (${bytes(r.bytes)}) moved to the Trash. Space is freed once you empty it.`,
-        failed, trash: true,
+        failed, trash: true, stay,
       });
       s.items = s.items.filter((i) => !gone.has(i.path));
       s.failed = failed;
       where = '';
-      onDone?.();
+      onDone?.(gone, items.length);
     } catch (e) {
       s.error = String(e);
     }
-    working = false;
+    s.working = false;
   }
 </script>
 
@@ -84,12 +101,12 @@
   {#if s.items && !s.busy}<img class="mini" src={ART[id]} alt="" />{/if}
   <div class="grow">
     <h1 class:vh={!s.items && !s.busy}>{title}</h1>
-    <div class="lead" class:vh={!s.items && !s.busy}>{s.items && !s.busy ? `${bytes(found)} can go, in ${items.length} ${items.length === 1 ? 'place' : 'places'}.` : intro}</div>
+    <div class="lead" class:vh={!s.items && !s.busy}>{s.items && !s.busy ? `${bytes(found)} can go, in ${items.length} ${items.length === 1 ? 'place' : 'places'}. Scanned ${since(s.at)}.` : intro}</div>
   </div>
   <div class="actions">
     {@render tabs?.()}
     {#if back}<button class="btn" onclick={leave}>Back</button>{/if}
-    {#if s.items && !s.busy}<button class="btn" onclick={scan}>Rescan</button>{/if}
+    {#if s.items && !s.busy && !working}<button class="btn" onclick={scan}>Rescan</button>{/if}
   </div>
 </div>
 
@@ -115,7 +132,7 @@
   {:else if !s.items}
     <Stage art={id} {title} text={`${intro} Scanning only looks.`} button={start} onclick={scan} />
   {:else if !items.length}
-    <div class="center"><img class="float" src={ART.done} alt="" /><h2>All clear</h2><div class="sub">There is nothing to remove here.</div></div>
+    <div class="center"><img class="float" src={ART.done} alt="" /><h2>All clear</h2><div class="sub">There is nothing to remove here.</div><button class="btn" onclick={scan}>Rescan</button></div>
   {:else}
     {#if waiting.length}
       <div class="advice between middle"><span>{bytes(waiting.reduce((n, i) => n + i.size, 0))} in {waiting.length} {waiting.length === 1 ? 'place is' : 'places are'} not ticked yet. Check that you do not need anything there.</span>
@@ -139,6 +156,8 @@
             </div>
             {#if item.advice !== 'safe'}<i class="tag {WORD[item.advice][0]}">{WORD[item.advice][1]}</i>{/if}
             <span class="num size">{item.size ? bytes(item.size) : '—'}</span>
+            {#if id !== 'leftovers'}<button class="iconbtn" title="Always keep" aria-label={`Always keep ${item.name}`} onclick={() => always(item)}>
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-2.9 8.2-7 10-4.1-1.8-7-5.4-7-10V6l7-3zM9 12l2.2 2.2L15.2 10" /></svg></button>{/if}
             <button class="iconbtn" title="What is this?" aria-label={`What is ${item.name}?`} onclick={() => (explaining = { name: item.name, path: item.path, group: item.group, size: bytes(item.size), advice: WORD[item.advice][1], why: item.why })}>
               <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.6 9.3a2.5 2.5 0 0 1 4.9.7c0 1.6-2.5 2.2-2.5 3.6M12 17v.01" /></svg></button>
           </div>
@@ -155,10 +174,11 @@
   <div class="foot">
     <div class="grow">
       <b>{picked.length} selected · {bytes(total)}</b>
-      <div class="sub">{undo}</div>
+      <div class="sub">{stale ? 'This scan is over half an hour old. Rescan before you remove anything.' : undo}</div>
     </div>
     {#if picked.length}<button class="btn" onclick={() => tick(items, false)}>Clear selection</button>{/if}
-    <button class="btn primary" disabled={!picked.length} onclick={() => (asking = [...picked])}>{verb === 'Uninstall' ? 'Review uninstall' : 'Review'}</button>
+    {#if stale}<button class="btn primary" onclick={scan}>Rescan</button>
+    {:else}<button class="btn primary" disabled={!picked.length} onclick={() => (asking = [...picked])}>{verb === 'Uninstall' ? 'Review uninstall' : 'Review'}</button>{/if}
   </div>
 {/if}
 
