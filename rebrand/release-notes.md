@@ -46,6 +46,6 @@
 
 Good to know:
 
-- Removals go to the Trash and can be put back from History until you empty it. App updates and Optimize's preview refresh do not use the Trash.
+- Removals go to the Trash and can be put back from History until you empty it. App updates, deleted snapshots and Maintenance's preview refresh do not use the Trash.
 - macOS asks before Cleanflow can read folders such as Downloads. Allow it, or those scans wait.
 - Not Apple-signed: on first launch, allow it in System Settings → Privacy & Security.
