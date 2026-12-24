@@ -10,7 +10,7 @@
 - **Scans keep running** when you open another screen, and the result is there when you come back. Every scan has a Stop button, and every result a Rescan or Refresh button.
 - **Search and tick boxes** in more lists: app leftovers, apps, updates, startup, History, the disk space map and the Trash.
 - **Clearer names**: Project junk is now Old project files, Deleted apps is App leftovers, Disk map is Disk space map, Optimize is Maintenance, and Status is Mac health.
-- **Fixed**: macOS could refuse to let Cleanflow open the Trash without asking you.
+- **Fixed**: the disk space map could wait for ever on a cloud folder. Looking never downloads cloud files now. Quitting stops scans that are still running, and macOS no longer refuses to let Cleanflow open the Trash without asking you.
 
 0.9.1: New icons and a matching look. Every icon is now a solid shape behind a frosted one, and the cards, buttons and colours follow them, in light and dark. Smart scan has its own icon, a screen, and the menu bar panel and Status use the same set.
 

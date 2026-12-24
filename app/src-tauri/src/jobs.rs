@@ -124,6 +124,17 @@ pub fn stop(task: &str) {
     });
 }
 
+/// Ends every look at once, for when the app quits.
+pub fn stop_all() {
+    let roots: Vec<u32> = JOBS.lock().unwrap().values().flat_map(|job| {
+        job.stopped.store(true, Ordering::SeqCst);
+        job.pids.lock().unwrap().clone()
+    }).collect();
+    if !roots.is_empty() {
+        signal("-TERM", &family(&roots));
+    }
+}
+
 #[tauri::command]
 pub async fn cancel(task: String) {
     let _ = tauri::async_runtime::spawn_blocking(move || stop(&task)).await;

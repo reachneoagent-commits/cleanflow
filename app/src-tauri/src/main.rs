@@ -156,7 +156,21 @@ async fn top_apps() -> Result<TopApps, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Keeps this app, and every tool it starts, from downloading cloud files by looking at them.
+/// Without this, reading a folder that is only in the cloud can wait for ever.
+fn stay_offline() {
+    extern "C" {
+        fn setiopolicy_np(kind: i32, scope: i32, policy: i32) -> i32;
+    }
+    const MATERIALIZE_DATALESS_FILES: i32 = 3;
+    const PROCESS: i32 = 0;
+    const OFF: i32 = 1;
+    // SAFETY: a system call that takes three numbers. If it fails, macOS keeps its usual behaviour.
+    unsafe { setiopolicy_np(MATERIALIZE_DATALESS_FILES, PROCESS, OFF) };
+}
+
 fn main() {
+    stay_offline();
     tauri::Builder::default()
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![HIDDEN])))
         .invoke_handler(tauri::generate_handler![
@@ -195,6 +209,10 @@ fn main() {
             // Opening the app again (Dock, Finder, the FlowApps launcher) brings the window back.
             if let tauri::RunEvent::Reopen { .. } = event {
                 open_main(app.clone(), None);
+            }
+            // Scans still running would otherwise go on without the app.
+            if let tauri::RunEvent::Exit = event {
+                jobs::stop_all();
             }
         });
 }
