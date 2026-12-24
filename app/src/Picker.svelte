@@ -1,7 +1,7 @@
 <script>
-  // Scan, tick, confirm, move to the Trash. Used by Clean, Project junk, Installers, Dev & AI and Uninstall.
+  // Scan, tick, confirm, move to the Trash. Used by Clean, Old project files, Developer & AI and Uninstall.
   import { invoke } from '@tauri-apps/api/core';
-  import { scanOf, runScan, cancelScan, since, clock, STALE } from './store.svelte.js';
+  import { scanOf, runScan, cancelScan, since, clock, STALE, keep } from './store.svelte.js';
   import { finished } from './results.svelte.js';
   import { bytes, found as removable } from './format.js';
   import { begin } from './progress.svelte.js';
@@ -58,6 +58,16 @@
   });
   const leave = () => { if (s.busy) cancelScan(id); back(); };
   const tick = (list, on) => { for (const i of list) i.checked = on; };
+
+  async function always(item) {
+    try {
+      await keep(item.path);
+      s.items = s.items.filter((i) => i !== item && !i.path.startsWith(`${item.path}/`));
+      finished({ title: 'Always kept', detail: `${item.name} won’t be suggested again. The list is in Settings.`, summary: false });
+    } catch (e) {
+      s.error = String(e);
+    }
+  }
 
   async function go() {
     const paths = asking.filter((i) => i.checked).map((i) => i.path);
@@ -146,6 +156,8 @@
             </div>
             {#if item.advice !== 'safe'}<i class="tag {WORD[item.advice][0]}">{WORD[item.advice][1]}</i>{/if}
             <span class="num size">{item.size ? bytes(item.size) : '—'}</span>
+            {#if id !== 'leftovers'}<button class="iconbtn" title="Always keep" aria-label={`Always keep ${item.name}`} onclick={() => always(item)}>
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-2.9 8.2-7 10-4.1-1.8-7-5.4-7-10V6l7-3zM9 12l2.2 2.2L15.2 10" /></svg></button>{/if}
             <button class="iconbtn" title="What is this?" aria-label={`What is ${item.name}?`} onclick={() => (explaining = { name: item.name, path: item.path, group: item.group, size: bytes(item.size), advice: WORD[item.advice][1], why: item.why })}>
               <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.6 9.3a2.5 2.5 0 0 1 4.9.7c0 1.6-2.5 2.2-2.5 3.6M12 17v.01" /></svg></button>
           </div>

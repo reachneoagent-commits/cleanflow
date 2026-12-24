@@ -27,7 +27,7 @@
 </script>
 
 <div class="head">
-  <img class="mini" src={ART.status} alt="" /><div class="grow"><h1>Status</h1><div class="lead">{data.hardware.model} · {data.hardware.cpu_model} · Health {data.health_score}</div></div>
+  <img class="mini" src={ART.status} alt="" /><div class="grow"><h1>Mac health</h1><div class="lead">{data.hardware.model} · {data.hardware.cpu_model} · Health {data.health_score}</div></div>
 </div>
 <div class="bar-top">
   <Segmented label="What to show" value={tab} options={[['all', 'Overview'], ['gpu', 'GPU'], ['cpu', 'CPU'], ['mem', 'Memory']]} onchange={(v) => (tab = v)} />

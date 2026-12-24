@@ -10,15 +10,15 @@ export const NAV = [
  },
  {
   "id": "devai",
-  "label": "Dev and AI"
+  "label": "Developer & AI"
  },
  {
   "id": "purge",
-  "label": "Project junk"
+  "label": "Old project files"
  },
  {
-  "id": "installers",
-  "label": "Installers"
+  "id": "forgotten",
+  "label": "Forgotten files"
  },
  {
   "id": "trash",
@@ -31,16 +31,16 @@ export const NAV = [
  },
  {
   "id": "analyze",
-  "label": "Disk map",
+  "label": "Disk space map",
   "group": "This Mac"
  },
  {
   "id": "optimize",
-  "label": "Optimize"
+  "label": "Maintenance"
  },
  {
   "id": "status",
-  "label": "Status"
+  "label": "Mac health"
  },
  {
   "id": "settings",

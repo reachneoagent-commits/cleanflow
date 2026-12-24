@@ -2,9 +2,11 @@
 //! Window, menu bar and status reading. The screens' commands are in `tools`.
 
 mod ai;
+mod forgotten;
 mod jobs;
 mod meter;
 mod safety;
+mod startup;
 mod tools;
 mod trace;
 
@@ -160,12 +162,13 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             status, top_apps, open_main, meter::readings,
             tools::settings_get, tools::settings_set, tools::scan, tools::remove, tools::history, tools::put_back,
-            tools::reveal, tools::open_trash, tools::trash_list, tools::trash_erase, tools::trash_empty, tools::trash_back, tools::open_disk_access, tools::apps, tools::app_icon, tools::snapshots, tools::removed_apps, tools::updates, tools::update_app, tools::startup,
+            tools::reveal, tools::open_trash, tools::trash_list, tools::trash_erase, tools::trash_empty, tools::trash_back, tools::open_disk_access, tools::apps, tools::app_icon, tools::snapshots, tools::snapshots_delete, tools::pick_path, tools::forgotten, tools::login_items, tools::open_login_settings, tools::removed_apps, tools::updates, tools::update_app, tools::startup,
             tools::set_startup, tools::optimize_list, tools::optimize_run,
             tools::analyze, tools::machine, tools::quit_app, jobs::cancel,
             ai::ai_get, ai::ai_set, ai::ai_key, ai::ai_models, ai::ai_explain
         ])
         .manage(tools::Seen::default())
+        .manage(tools::Twins::default())
         .manage(meter::Kept::default())
         .setup(|app| {
             menu_bar_icon(app.handle())?;

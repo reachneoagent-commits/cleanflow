@@ -46,7 +46,7 @@
     if (disk?.used_percent >= 85) return { art: 'clean', title: 'Free up disk space', text: `Your disk is ${Math.round(disk.used_percent)}% full. See which caches and logs can go.`, button: 'Review caches', run: () => go('clean') };
     if (data.memory && data.memory.pressure !== 'normal') return { art: 'status', title: 'Memory is under pressure', text: 'Quitting apps you are not using will help.', button: 'See what is using it', run: () => (open = 'mem') };
     if (data.trash_size > 1e9) return { art: 'clean', title: 'Check your Trash', text: `It holds ${bytes(data.trash_size)}. Look inside before emptying it.`, button: 'See the Trash', run: () => go('trash') };
-    return { art: 'installers', title: 'Look for old installers', text: 'Downloaded installers often stay after the app is installed.', button: 'Review installers', run: () => go('installers') };
+    return { art: 'installers', title: 'Look for old installers', text: 'Downloaded installers often stay after the app is installed.', button: 'Review installers', run: () => go('downloads') };
   });
 
   const dark = matchMedia('(prefers-color-scheme: dark)');

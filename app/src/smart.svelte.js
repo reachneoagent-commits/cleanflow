@@ -5,8 +5,8 @@ import { scanOf, runScan, cancelScan, looks, look, stopLook } from './store.svel
 
 export const AREAS = [
   { id: 'clean', name: 'System junk', what: 'Caches and logs macOS and apps rebuild' },
-  { id: 'devai', name: 'Developer and AI', what: 'Package caches, models and downloads' },
-  { id: 'purge', name: 'Project junk', what: 'Build folders in your code projects' },
+  { id: 'devai', name: 'Developer & AI', what: 'Package caches, models and downloads' },
+  { id: 'purge', name: 'Old project files', what: 'Build folders in your code projects' },
   { id: 'installers', name: 'Installers', what: 'Disk images and packages you downloaded' },
 ];
 

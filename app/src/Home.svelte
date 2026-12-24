@@ -49,7 +49,7 @@
   const at = (id) => { const p = progress[id === 'gone' ? 'removed' : id]; return (p?.detail || p?.step || '').split('/').filter(Boolean).at(-1) ?? ''; };
   let tiles = $derived([
     ...AREAS.map((a) => ({ ...a, busy: scanOf(a.id).busy, size: scanOf(a.id).items && !scanOf(a.id).busy ? found(scanOf(a.id).items) : null, line: line(a.id), open: () => go(a.id) })),
-    { id: 'gone', name: 'Deleted apps', what: 'Files left by apps you removed', busy: looks.removed.busy, size: looks.removed.data && !looks.removed.busy ? left : null, open: () => go('apps', 'removed'),
+    { id: 'gone', name: 'App leftovers', what: 'Files left by apps you removed', busy: looks.removed.busy, size: looks.removed.data && !looks.removed.busy ? left : null, open: () => go('apps', 'removed'),
       line: looks.removed.busy ? '' : looks.removed.data ? `${looks.removed.data.length} ${looks.removed.data.length === 1 ? 'app' : 'apps'}` : smart.busy ? 'Waiting' : '' },
   ]);
 
@@ -136,7 +136,7 @@
           {#each holders as who}<p>{who} has a snapshot of this disk. Files deleted since it was taken keep using space until {who} replaces or removes it.</p>{/each}
         </div>
       {/if}
-      <button class="gauge" onclick={() => go('analyze')} aria-label={`${bytes(free)} free of ${bytes(disk.total)}. Open the disk map.`}>
+      <button class="gauge" onclick={() => go('analyze')} aria-label={`${bytes(free)} free of ${bytes(disk.total)}. Open the disk space map.`}>
         <span><b>{bytes(free)}</b> free of {bytes(disk.total)}</span>
         <span class="bar"><i style="width:{disk.used_percent}%"></i></span>
       </button>

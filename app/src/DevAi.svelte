@@ -23,14 +23,14 @@
 </script>
 
 {#snippet tabs()}
-  <Segmented label="Dev and AI view" value={tab} options={[['storage', 'Storage'], ['running', 'Running'], ['tools', 'Installed tools'], ['repos', 'Repos']]} onchange={open} />
+  <Segmented label="Developer & AI view" value={tab} options={[['storage', 'Storage'], ['running', 'Running'], ['tools', 'Installed tools'], ['repos', 'Repos']]} onchange={open} />
 {/snippet}
 
 {#if tab === 'storage'}
-  <Picker id="devai" title="Developer and AI" {tabs} intro="Caches and large stores kept by developer and AI tools. Nothing changes by itself." scanning="Measuring folders…" />
+  <Picker id="devai" title="Developer & AI" {tabs} intro="Caches and large stores kept by developer and AI tools. Nothing changes by itself." scanning="Measuring folders…" />
 {:else}
   <div class="head">
-    <img class="mini" src={ART.devai} alt="" /><div class="grow"><h1>Developer and AI</h1><div class="lead">What developer and AI tools are doing on this Mac. Looking only.</div></div>
+    <img class="mini" src={ART.devai} alt="" /><div class="grow"><h1>Developer & AI</h1><div class="lead">What developer and AI tools are doing on this Mac. Looking only.</div></div>
     {@render tabs()}
   </div>
   {#if machine && !slot.busy}<div class="bar-top"><input class="search" type="search" placeholder="Search" aria-label="Search this list" bind:value={find} /><span class="grow"></span><button class="btn" title={`Looked ${since(slot.at)}`} onclick={load}>Refresh</button></div>{/if}

@@ -46,7 +46,7 @@
   async function trash(list) {
     asking = several = null;
     try {
-      const r = await invoke('remove', { kind: 'analyze', paths: list.map((e) => e.path), label: 'Disk map' });
+      const r = await invoke('remove', { kind: 'analyze', paths: list.map((e) => e.path), label: 'Disk space map' });
       const kept = new Set(r.failed.map((f) => f.path));
       const gone = new Set(list.map((e) => e.path).filter((p) => !kept.has(p)));
       finished({ title: r.count ? 'Moved to the Trash' : 'Nothing was removed', detail: `${list.length === 1 ? list[0].name : `${r.count} items`} (${bytes(r.bytes)}) moved to the Trash. Space is freed once you empty it.`, failed: r.failed, trash: r.count > 0, stay: true });
@@ -60,7 +60,7 @@
 </script>
 
 <div class="head">
-  {#if data && !busy}<img class="mini" src={ART.analyze} alt="" /><div class="grow"><h1>Disk map</h1><div class="lead">{data.path} · Measured {since(slot.at)}</div></div>{/if}
+  {#if data && !busy}<img class="mini" src={ART.analyze} alt="" /><div class="grow"><h1>Disk space map</h1><div class="lead">{data.path} · Measured {since(slot.at)}</div></div>{/if}
   <div class="actions">
     {#if data && !busy}
       <Segmented label="Chart" value={view} options={[['rings', 'Rings'], ['blocks', 'Blocks']]} onchange={(v) => (view = v)} />
@@ -75,7 +75,7 @@
   {#if busy}
     <Busy task="analyze" text="Measuring folders…" sub="Large folders can take a minute. You can use other screens while this runs." cancel={() => stopLook('analyze')} />
   {:else if !data}
-    <Stage art="analyze" title="Disk map" text="See which folders use the most space, starting with your home folder." button="Scan" onclick={() => load(null)} />
+    <Stage art="analyze" title="Disk space map" text="See which folders use the most space, starting with your home folder." button="Scan" onclick={() => load(null)} />
   {:else}
     <div class="split">
       <div class="card chart-side">

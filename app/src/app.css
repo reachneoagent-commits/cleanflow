@@ -289,6 +289,7 @@ td:last-child,th:last-child{text-align:right}
 [data-tone=devai]{--a:#4a22c8;--b:#8d3df0;--c:#7b3df0;--deep:#6A2BE8;--lift:#B388FF}
 [data-tone=purge]{--a:#1c39c0;--b:#3a78f5;--c:#2f62e8;--deep:#1F5BFF;--lift:#74A7FF}
 [data-tone=installers]{--a:#a8400e;--b:#f0961f;--c:#bd5408;--deep:#F2690D;--lift:#FFB347}
+[data-tone=forgotten]{--a:#8f4a00;--b:#eda21a;--c:#8a5c00;--deep:#D98A00;--lift:#FFD75E}
 [data-tone=apps]{--a:#3423c0;--b:#5a78ff;--c:#5250f0;--deep:#3F3BEB;--lift:#8C9BFF}
 [data-tone=gone]{--a:#0a6f7a;--b:#22c5a8;--c:#0b7b72;--deep:#07A58F;--lift:#5EEBD0}
 [data-tone=analyze]{--a:#0f47b0;--b:#3a9cf5;--c:#1b66d6;--deep:#1273F0;--lift:#5CC0FF}

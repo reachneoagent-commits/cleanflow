@@ -10,6 +10,7 @@
   import ListHead from './ListHead.svelte';
   import { finished } from './results.svelte.js';
   import Segmented from './Segmented.svelte';
+  import Startup from './Startup.svelte';
   import AppIcon from './AppIcon.svelte';
   import { findGone } from './smart.svelte.js';
   import { bytes } from './format.js';
@@ -20,17 +21,20 @@
   let error = $state('');
   let find = $state('');
   let order = $state('size');
+  let unused = $state('0');
+  const MONTH = 30.44 * 86400;
+  const idle = (a) => (a.open ? 0 : a.used ? Math.floor((Date.now() / 1000 - a.used) / MONTH) : null);
+  const last = (a, m = idle(a)) => (a.open ? 'Open now' : m === null ? 'Last opened: macOS doesn’t say' : m < 1 ? 'Opened in the last month' : m < 12 ? `Not opened for ${m} ${m === 1 ? 'month' : 'months'}` : `Not opened for over ${m < 24 ? 'a year' : `${Math.floor(m / 12)} years`}`);
 
   const GET = {
     uninstall: async () => JSON.parse(await invoke('apps')).filter((a) => !a.bundle_id.startsWith('com.apple.') && a.path.endsWith('.app')),
     updates: async () => JSON.parse(await invoke('updates')).casks,
-    startup: () => invoke('startup'),
   };
   const load = (what) => { error = ''; return what === 'removed' ? findGone() : look(what, GET[what]); };
   function open(what) {
     if (what !== view.tab) Object.assign(view, { tab: what, chosen: null });
     find = '';
-    if (!looks[what].data && !looks[what].stopped) load(what);
+    if (what !== 'startup' && !looks[what].data && !looks[what].stopped) load(what);
   }
   let now = $derived(looks[view.tab]);
 
@@ -78,14 +82,6 @@
     finished({ title: done ? 'Updated' : 'Nothing was updated', detail: list.length === 1 ? (done ? `${list[0]} is up to date.` : failed[0].reason) : `${done} of ${list.length} apps are up to date.`, failed, summary: failed.length > 0, stay: true });
     load('updates');
   }
-  async function toggle(h) {
-    try {
-      await invoke('set_startup', { label: h.label, on: !h.on });
-    } catch (e) {
-      error = String(e);
-    }
-    await load('startup');
-  }
 
   const has = (q, ...text) => text.join(' ').toLowerCase().includes(q.trim().toLowerCase());
   const big = (size) => parseFloat(size) * ({ K: 1e3, M: 1e6, G: 1e9, T: 1e12 }[/[KMGT]/.exec(size)?.[0]] ?? 1) || 0;
@@ -93,18 +89,16 @@
   let apps = $derived(looks.uninstall.data);
   let gone = $derived(looks.removed.data);
   let updates = $derived(looks.updates.data);
-  let helpers = $derived(looks.startup.data);
-  let listed = $derived(sorted((apps ?? []).filter((a) => has(find, a.name, a.path)), (a) => big(a.size)));
+  let listed = $derived(sorted((apps ?? []).filter((a) => (unused === '0' || (idle(a) ?? -1) >= +unused) && has(find, a.name, a.path)), (a) => big(a.size)));
   let traces = $derived(sorted((gone ?? []).filter((g) => has(find, g.name, g.bundle)), (g) => g.size));
   let newer = $derived((updates ?? []).filter((u) => has(find, u.name)));
-  let starts = $derived((helpers ?? []).filter((h) => has(find, h.label)));
   let waiting = $state([]);
   let picked = $derived((apps ?? []).filter((a) => view.marked.includes(a.path)));
   let old2go = $derived((gone ?? []).filter((g) => view.gone.includes(key(g))));
   const swap = (list, id, on) => (on ? [...new Set([...list, id])] : list.filter((x) => x !== id));
   const all = (list, ids, on) => (on ? [...new Set([...list, ...ids])] : list.filter((x) => !ids.includes(x)));
-  const HINT = { uninstall: 'Search apps', removed: 'Search deleted apps', updates: 'Search updates', startup: 'Search startup items' };
-  const WAIT = { uninstall: 'Listing your apps…', removed: 'Looking for apps that are gone…', updates: 'Checking Homebrew…', startup: 'Reading login helpers…' };
+  const HINT = { uninstall: 'Search apps', removed: 'Search deleted apps', updates: 'Search updates' };
+  const WAIT = { uninstall: 'Listing your apps…', removed: 'Looking for apps that are gone…', updates: 'Checking Homebrew…' };
   untrack(() => open(first || view.tab));
 </script>
 
@@ -121,12 +115,14 @@
   {/key}
 {:else}
   <div class="head">
-    <img class="mini" src={view.tab === 'removed' ? ART.gone : ART.apps} alt="" /><div class="grow"><h1>Apps</h1><div class="lead">Remove apps, install updates and choose what starts at login.</div></div>
-    <Segmented label="Apps view" value={view.tab} options={[['uninstall', 'Installed'], ['removed', 'Deleted apps'], ['updates', 'Updates'], ['startup', 'Startup']]} onchange={open} />
+    <img class="mini" src={view.tab === 'removed' ? ART.gone : ART.apps} alt="" /><div class="grow"><h1>Apps</h1><div class="lead">Remove apps, install updates and choose what starts by itself.</div></div>
+    <Segmented label="Apps view" value={view.tab} options={[['uninstall', 'Installed'], ['removed', 'App leftovers'], ['updates', 'Updates'], ['startup', 'Startup']]} onchange={open} />
   </div>
+  {#if view.tab === 'startup'}<Startup />{:else}
   {#if now.data && !now.busy}
     <form class="bar-top" onsubmit={(e) => { e.preventDefault(); if (view.tab === 'removed' && find.trim() && !traces.length) pick([old({ name: find.trim() })]); }}>
       <input class="search" type="search" placeholder={HINT[view.tab]} aria-label={HINT[view.tab]} bind:value={find} /><span class="grow"></span>
+      {#if view.tab === 'uninstall'}<Segmented label="Not opened for" value={unused} options={[['0', 'All'], ['6', 'Unused 6 months+'], ['12', '1 year+']]} onchange={(v) => (unused = v)} />{/if}
       {#if view.tab === 'uninstall' || view.tab === 'removed'}<Segmented label="Sort by" value={order} options={[['size', 'Largest'], ['name', 'Name']]} onchange={(v) => (order = v)} />{/if}
       <button type="button" class="btn" title={`Looked ${since(now.at)}`} disabled={!!place.updating} onclick={() => load(view.tab)}>{view.tab === 'removed' ? 'Rescan' : 'Refresh'}</button>
     </form>
@@ -134,7 +130,7 @@
   <div class="content">
     {#if error || now.error}<div class="advice" role="alert">{error || now.error}</div>{/if}
     {#if now.busy}
-      <Busy task={view.tab === 'uninstall' ? 'apps' : view.tab} text={WAIT[view.tab]} cancel={view.tab === 'startup' ? null : () => stopLook(view.tab)} />
+      <Busy task={view.tab === 'uninstall' ? 'apps' : view.tab} text={WAIT[view.tab]} cancel={() => stopLook(view.tab)} />
     {:else if !now.data}
       <div class="center"><h2>{now.error ? 'That did not work' : 'Stopped'}</h2><button class="btn primary" onclick={() => load(view.tab)}>Try again</button></div>
     {:else if view.tab === 'uninstall'}
@@ -143,9 +139,9 @@
         {#each listed as a (a.path)}
           <div class="line app"><Check label={`Select ${a.name}`} checked={view.marked.includes(a.path)} onchange={(on) => (view.marked = swap(view.marked, a.path, on))} />
             <AppIcon name={a.name} path={a.path} />
-            <span class="grow"><b>{a.name}</b><div class="sub trunc" title={a.path}>{a.path}</div></span><span class="num">{a.size}</span>
+            <span class="grow"><b>{a.name}</b><div class="sub trunc" title={a.path}>{last(a)}</div></span><span class="num">{a.size}</span>
             <button class="btn sm" aria-label={`Uninstall ${a.name}`} onclick={() => pick([a])}>Uninstall</button></div>
-        {:else}<div class="empty">No app matches “{find}”.</div>{/each}
+        {:else}<div class="empty">{find ? `No app matches “${find}”.` : 'You have opened every app in this time.'}</div>{/each}
       </div>
     {:else if view.tab === 'removed'}
       <div class="sub">Files that apps left behind after you deleted them. It is a best guess, so you see every file before it goes.</div>
@@ -175,19 +171,11 @@
           {:else}<div class="empty">No update matches “{find}”.</div>{/each}
         </div>
       {/if}
-    {:else}
-      <div class="sub">Turning one off stops it starting the next time you log in. You can turn it back on.</div>
-      <div class="card list">
-        {#each starts as h (h.label)}
-          <div class="line"><span class="grow"><b>{h.label}</b></span>
-            <Toggle label={h.label} checked={h.on} onchange={() => toggle(h)} /></div>
-        {:else}<div class="empty">{helpers.length ? `Nothing matches “${find}”.` : 'No login helpers of your own.'}</div>{/each}
-      </div>
     {/if}
   </div>
   {#if view.tab === 'uninstall' && picked.length && !now.busy}
     <div class="foot">
-      <div class="grow"><b>{picked.length} {picked.length === 1 ? 'app' : 'apps'} selected</b><div class="sub">Next: see everything that would be removed.</div></div>
+      <div class="grow"><b>{picked.length} {picked.length === 1 ? 'app' : 'apps'} selected · {bytes(picked.reduce((n, a) => n + big(a.size), 0))}</b><div class="sub">Next: see everything that would be removed.</div></div>
       <button class="btn" onclick={() => (view.marked = [])}>Clear selection</button>
       <button class="btn primary" onclick={() => pick(picked, true)}>Uninstall</button>
     </div>
@@ -203,4 +191,5 @@
       <button class="btn primary" onclick={() => update([...waiting])}>Update selected</button>
     </div>
   {/if}
+{/if}
 {/if}

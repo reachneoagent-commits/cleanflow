@@ -2,6 +2,8 @@
   import { ART } from './art.js';
   import { invoke } from '@tauri-apps/api/core';
   import Confirm from './Confirm.svelte';
+  import Segmented from './Segmented.svelte';
+  import Snapshots from './Snapshots.svelte';
   import Check from './Check.svelte';
   import { finished } from './results.svelte.js';
 
@@ -39,11 +41,13 @@
       }
     }
     place.step = 0;
-    finished({ title: 'Optimize finished', detail: `${count - failed.length} of ${count} tasks done. Each task shows what it reported.`, failed, stay: true });
+    finished({ title: 'Maintenance finished', detail: `${count - failed.length} of ${count} tasks done. Each task shows what it reported.`, failed, stay: true });
   }
 </script>
 
-<div class="head"><img class="mini" src={ART.optimize} alt="" /><div class="grow"><h1>Optimize</h1><div class="lead">A few safe checks. Pick what to run.</div></div></div>
+<div class="head"><img class="mini" src={ART.optimize} alt="" /><div class="grow"><h1>Maintenance</h1><div class="lead">{place.care === 'tasks' ? 'A few safe checks. Pick what to run.' : 'Older versions of your files that Time Machine keeps on this Mac.'}</div></div>
+  <Segmented label="Maintenance view" value={place.care} options={[['tasks', 'Tasks'], ['snaps', 'Snapshots']]} onchange={(v) => (place.care = v)} /></div>
+{#if place.care === 'snaps'}<Snapshots />{:else}
 <div class="content">
   {#if error}<div class="advice" role="alert">{error}</div>{/if}
   <div class="split">
@@ -72,6 +76,7 @@
   </div>
   <button class="btn primary" disabled={!picked.length || running} onclick={() => (asking = true)}>{running ? 'Running…' : 'Run selected'}</button>
 </div>
+{/if}
 {#if asking}
   <Confirm title={`Run ${picked.length} ${picked.length === 1 ? 'task' : 'tasks'}?`}
     body={`${picked.map((t) => t.name).join(', ')}. None of these touch your files, settings or apps.`}

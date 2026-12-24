@@ -9,6 +9,13 @@ export async function saveSettings(change) {
   await invoke('settings_set', { settings: { never: [...settings.never], meter: settings.meter } });
 }
 
+// Marks something as always kept, so no screen suggests it again. Returns how to undo that.
+export async function keep(path) {
+  if (settings.never.includes(path)) return () => {};
+  await saveSettings({ never: [...settings.never, path] });
+  return () => saveSettings({ never: settings.never.filter((p) => p !== path) });
+}
+
 // Every screen's slot is made up front: creating one while drawing would stop Svelte.
 const empty = () => ({ items: null, busy: false, working: false, error: '', note: '', failed: [], cat: '', at: 0 });
 const scans = $state(Object.fromEntries(['clean', 'purge', 'installers', 'devai', 'leftovers'].map((k) => [k, empty()])));
@@ -37,7 +44,7 @@ export function cancelScan(key) {
 
 // Lists and measures that are not scans for things to remove. They keep going, and keep their result, between screens.
 const slot = () => ({ data: null, busy: false, error: '', stopped: false, at: 0 });
-export const looks = $state(Object.fromEntries(['uninstall', 'removed', 'updates', 'startup', 'machine', 'analyze', 'trash'].map((k) => [k, slot()])));
+export const looks = $state(Object.fromEntries(['uninstall', 'removed', 'updates', 'startup', 'machine', 'analyze', 'trash', 'forgotten', 'snapshots'].map((k) => [k, slot()])));
 const TASK = { uninstall: 'apps' };
 const turns = {};
 // Returns whether it finished with something new. What was there before stays until then.
@@ -67,12 +74,14 @@ export function stopLook(key) {
 export const place = $state({
   apps: { tab: 'uninstall', chosen: null, ask: false, quick: false, marked: [], gone: [] },
   devai: 'storage', trail: [], updating: '', tasks: null, step: 0, binning: '',
+  forgotten: { tab: 'large', age: 0, marked: [], working: false }, care: 'tasks', thinning: false, logins: { list: null, busy: false, error: '' },
 });
 
 // A clock for "4 minutes ago". Results older than half an hour are scanned again before anything goes.
 export const clock = $state({ now: Date.now() });
 setInterval(() => (clock.now = Date.now()), 20000);
 export const STALE = 29 * 60000;
+export const forget = () => look('forgotten', () => invoke('forgotten'));
 export const since = (at) => {
   const m = Math.floor(Math.max(0, clock.now - at) / 60000);
   return !at ? '' : m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 120 ? 'over an hour ago' : `${Math.floor(m / 60)} hours ago`;

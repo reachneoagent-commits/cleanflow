@@ -1,5 +1,6 @@
 <script>
   import { enable, disable, isEnabled } from '@tauri-apps/plugin-autostart';
+  import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import { watch, applyLook } from './read.js';
   import { NAV } from './nav.js';
@@ -16,9 +17,10 @@
   import Analyze from './Analyze.svelte';
   import DevAi from './DevAi.svelte';
   import History from './History.svelte';
+  import Forgotten from './Forgotten.svelte';
   import Trash from './Trash.svelte';
   import { smart } from './smart.svelte.js';
-  import { looks, place, settings, scanOf, runScan, loadSettings, saveSettings } from './store.svelte.js';
+  import { looks, place, settings, scanOf, runScan, loadSettings, saveSettings, forget, keep } from './store.svelte.js';
   import { AREAS } from './smart.svelte.js';
   import { bytes, found } from './format.js';
 
@@ -53,10 +55,17 @@
   loadSettings().catch((e) => (error = String(e)));
 
   // The menu bar panel asks for a screen.
-  listen('goto', ({ payload }) => (screen = payload));
+  listen('goto', ({ payload }) => (payload === 'downloads' ? go('installers') : (screen = payload)));
 
   // A tile on the first screen starts the scan too, so it is one click.
   function go(id, where = '') {
+    // Installers are listed with the other downloads.
+    if (id === 'installers') {
+      place.forgotten.tab = 'downloads';
+      screen = 'forgotten';
+      if (!looks.forgotten.data) forget();
+      return;
+    }
     part = where;
     screen = id;
     if (AREAS.some((a) => a.id === id) && !scanOf(id).items) runScan(id, 'scan', { kind: id });
@@ -64,16 +73,19 @@
 
   // A screen that is still looking shows it in the menu, wherever the person is.
   const busy = (id) => scanOf(id)?.busy || scanOf(id)?.working || looks[id]?.busy || {
-    home: smart.busy || smart.working, devai: looks.machine.busy, trash: place.binning, optimize: place.step > 0,
+    home: smart.busy || smart.working, devai: looks.machine.busy, trash: place.binning, optimize: place.step > 0 || looks.snapshots.busy || place.thinning, forgotten: place.forgotten.working,
     apps: scanOf('leftovers').busy || scanOf('leftovers').working || place.updating || ['uninstall', 'removed', 'updates', 'startup'].some((k) => looks[k].busy),
   }[id];
 
-  let folder = $state('');
-  function keepFolder() {
-    const path = folder.trim().replace(/\/+$/, '');
-    if (path.startsWith('/') || path.startsWith('~/')) saveSettings({ never: [...settings.never, path] });
-    folder = '';
+  async function keepMore() {
+    try {
+      const path = await invoke('pick_path');
+      if (path) await keep(path);
+    } catch (e) {
+      error = String(e);
+    }
   }
+  const stopKeeping = (path) => saveSettings({ never: settings.never.filter((p) => p !== path) }).catch((e) => (error = String(e)));
 </script>
 
 <div class="drag" data-tauri-drag-region></div>
@@ -100,9 +112,7 @@
       {#if screen === 'clean'}
         <Picker id="clean" title="System junk" intro="Caches and logs your Mac can rebuild." scanning="Scanning. This can take a few minutes…" />
       {:else if screen === 'purge'}
-        <Picker id="purge" title="Project junk" intro="Build folders in your code projects. They come back when you rebuild." scanning="Searching your projects…" />
-      {:else if screen === 'installers'}
-        <Picker id="installers" title="Installers" intro="Downloaded installer files you may no longer need." />
+        <Picker id="purge" title="Old project files" intro="Build folders in your code projects. They come back when you rebuild." scanning="Searching your projects…" />
       {:else if screen === 'apps'}
         {#key part}<Apps first={part} />{/key}
       {:else if screen === 'optimize'}
@@ -113,6 +123,8 @@
         <DevAi />
       {:else if screen === 'history'}
         <History back={() => (screen = 'settings')} trash={() => (screen = 'trash')} />
+      {:else if screen === 'forgotten'}
+        <Forgotten />
       {:else if screen === 'trash'}
         <Trash />
       {:else if screen === 'settings'}
@@ -121,15 +133,13 @@
           <div class="set">
             <div><h2>Safety</h2><div class="sub">What Cleanflow may change.</div></div>
             <div class="card">
-              <div class="line"><span class="grow"><b>Never clean these</b><div class="sub">Always kept: git history, your Photos library, AI chat history, Ollama models, keys, Mail, Messages and cloud folders.</div></span></div>
-              {#each settings.never as path, i}
-                <div class="line"><span class="grow sub">{path}</span>
-                  <button class="btn sm" aria-label={`Remove ${path}`} onclick={() => saveSettings({ never: settings.never.filter((_, j) => j !== i) })}>Remove</button></div>
-              {/each}
-              <form class="line" onsubmit={(e) => { e.preventDefault(); keepFolder(); }}>
-                <input class="search grow" placeholder="~/folder to keep" aria-label="Folder to keep" bind:value={folder} />
-                <button class="btn sm">Add</button>
-              </form>
+              <div class="line"><span class="grow"><b>Always keep</b><div class="sub">Cleanflow never suggests or removes these. Add one here, or choose “Always keep” beside anything in a list.</div></span>
+                <button class="btn sm" disabled={!settings.loaded} onclick={keepMore}>Add file or folder…</button></div>
+              {#each settings.never as path (path)}
+                <div class="line app"><span class="grow"><b class="trunc">{path.split('/').at(-1)}</b><div class="sub trunc" title={path}>{path.slice(0, path.lastIndexOf('/'))}</div></span>
+                  <button class="btn sm" aria-label={`Stop keeping ${path}`} onclick={() => stopKeeping(path)}>Remove</button></div>
+              {:else}<div class="line"><span class="grow sub">Nothing added yet.</span></div>{/each}
+              <div class="line"><span class="grow"><b>Protected for you</b><div class="sub">Git history, your Photos library, AI chat history, Ollama models, keys, Mail, Messages and cloud folders. These can’t be turned off.</div></span></div>
               <div class="line"><span class="grow"><b>History</b><div class="sub">What Cleanflow moved to the Trash, and putting it back.</div></span>
                 <button class="btn sm" onclick={() => (screen = 'history')}>Open</button>
               </div>
